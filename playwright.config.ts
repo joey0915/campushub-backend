@@ -37,7 +37,8 @@ export default defineConfig({
     {
       command: 'npx ts-node --project e2e/tsconfig.json e2e/support/api-server.ts',
       url: `${API_ORIGIN}/api/v1/health`,
-      env: { PORT: String(API_PORT) },
+      // The UI and the arrange steps sign in through the development token endpoint.
+      env: { PORT: String(API_PORT), AUTH_DEV_LOGIN: 'true' },
       reuseExistingServer: false,
       timeout: 120_000,
     },

@@ -5,6 +5,7 @@ import {
   createReservation,
   fetchResources,
   fetchUserReservations,
+  signIn,
 } from '../api/campushubApi';
 import {
   USER_ID_PATTERN,
@@ -78,23 +79,28 @@ export function useReservations(userId: string): ReservationsState {
     }
 
     setIsLoading(true);
-    Promise.all([
-      fetchUserReservations(userId, { signal: controller.signal }),
-      fetchResources(undefined, { signal: controller.signal }),
-    ]).then(
-      ([loadedReservations, resources]) => {
-        if (controller.signal.aborted) return;
-        setReservations(loadedReservations);
-        setResourceNames(new Map(resources.map((resource) => [resource.id, resource.name])));
-        setIsLoading(false);
-      },
-      (caught: unknown) => {
-        if (controller.signal.aborted || isAbortError(caught)) return;
-        setReservations([]);
-        setError(describeApiError(caught, 'load-reservations'));
-        setIsLoading(false);
-      },
-    );
+    // Every reservation operation needs the student's own token, so sign in first.
+    signIn(userId, { signal: controller.signal })
+      .then(() =>
+        Promise.all([
+          fetchUserReservations(userId, { signal: controller.signal }),
+          fetchResources(undefined, { signal: controller.signal }),
+        ]),
+      )
+      .then(
+        ([loadedReservations, resources]) => {
+          if (controller.signal.aborted) return;
+          setReservations(loadedReservations);
+          setResourceNames(new Map(resources.map((resource) => [resource.id, resource.name])));
+          setIsLoading(false);
+        },
+        (caught: unknown) => {
+          if (controller.signal.aborted || isAbortError(caught)) return;
+          setReservations([]);
+          setError(describeApiError(caught, 'load-reservations'));
+          setIsLoading(false);
+        },
+      );
 
     return (): void => {
       controller.abort();

@@ -11,7 +11,9 @@ the agent steering log in [docs/lab4-steering-log.md](docs/lab4-steering-log.md)
 Lab 5: the React client in [client/](client/README.md), with its error-handling
 audit in [docs/lab5-steering-log.md](docs/lab5-steering-log.md). Lab 6:
 refactoring and context optimization, logged in
-[docs/lab6-steering-log.md](docs/lab6-steering-log.md).
+[docs/lab6-steering-log.md](docs/lab6-steering-log.md). Lab 10: security audit,
+threat model and remediation in [docs/security-audit.md](docs/security-audit.md),
+with the scan logs in [docs/security-scan-results.md](docs/security-scan-results.md).
 
 ## Agent context
 
@@ -143,20 +145,30 @@ CANCELLED`. Any other move is a `409` `INVALID_STATUS_TRANSITION`, and an
   matches no resource, an empty `?type=`, or an `?isAvailable=` other than
   `true`/`false`. An unknown type such as
   `?type=STUDY_ROOM` matches nothing and returns `[]`.
-- **Tenancy:** until authentication exists, every request is scoped to
-  `DEFAULT_TENANT_ID`; clients can never choose the tenant.
+- **Authentication (Lab 10):** every reservation operation needs
+  `Authorization: Bearer <JWT>` (`401 UNAUTHORIZED` otherwise). A `STUDENT` may
+  only book, list and cancel their own reservations; only `STAFF` may confirm,
+  and STAFF may act for anyone on their campus (`403 FORBIDDEN`). With
+  `AUTH_DEV_LOGIN=true` (never allowed in production), `POST /auth/dev-token`
+  issues tokens for local development.
+- **Tenancy:** authenticated requests use the token's tenant; the public
+  catalogue uses `DEFAULT_TENANT_ID`. Clients can never choose the tenant.
 
-Try it with `npm run dev` running:
+Try it with `npm run dev` running and `AUTH_DEV_LOGIN=true` in `.env`:
 
 ```bash
+TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/dev-token \
+  -H 'Content-Type: application/json' -d '{"userId":"user-456"}' | jq -r .accessToken)
+STAFF=$(curl -s -X POST http://localhost:3000/api/v1/auth/dev-token \
+  -H 'Content-Type: application/json' -d '{"userId":"staff-1","role":"STAFF"}' | jq -r .accessToken)
 curl -i http://localhost:3000/api/v1/resources
 curl -i "http://localhost:3000/api/v1/resources?type=ROOM&isAvailable=true"
 curl -i -X POST http://localhost:3000/api/v1/reservations \
-  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"resourceId":"000000000000000000000101","userId":"user-456","startTime":"2026-10-01T10:00:00Z","endTime":"2026-10-01T11:00:00Z"}'
-curl -i http://localhost:3000/api/v1/reservations/user/user-456
-curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/confirm
-curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/cancel
+curl -i http://localhost:3000/api/v1/reservations/user/user-456 -H "Authorization: Bearer $TOKEN"
+curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/confirm -H "Authorization: Bearer $STAFF"
+curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/cancel -H "Authorization: Bearer $TOKEN"
 ```
 
 The first `POST` answers `201`:

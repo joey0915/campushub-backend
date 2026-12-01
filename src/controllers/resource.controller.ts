@@ -38,8 +38,8 @@ function parseResourceFilter(query: Request['query']): ResourceFilter {
 
 /**
  * HTTP boundary for `GET /resources` in docs/openapi.yaml: narrows `type` and
- * `isAvailable`, calls the service, and answers 200. Nothing authenticates the
- * caller yet, so the tenant is the deployment's configured one, never a
+ * `isAvailable`, calls the service, and answers 200. The catalogue is public, so
+ * no token names a tenant: it is the deployment's configured one, never a
  * client-sent value (AGENTS.md §4).
  */
 export const resourceController = {

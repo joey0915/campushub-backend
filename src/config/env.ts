@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -12,9 +14,17 @@ export interface AppEnv {
   readonly port: number;
   readonly apiVersion: string;
   readonly mongodbUri: string;
-  /** Tenant every request is scoped to until authentication can identify the caller's. */
+  /** Tenant of the public operations, and of the development tokens `POST /auth/dev-token` signs. */
   readonly defaultTenantId: string;
+  /** HMAC key that signs and verifies access tokens. Never logged. */
+  readonly jwtSecret: string;
+  readonly jwtTtlSeconds: number;
+  /** Whether `POST /auth/dev-token` issues tokens; never true in production. */
+  readonly authDevLogin: boolean;
 }
+
+const MIN_JWT_SECRET_LENGTH = 32;
+const MAX_JWT_TTL_SECONDS = 86_400;
 
 function readRequired(key: string): string {
   const value = process.env[key];
@@ -51,10 +61,64 @@ function readNodeEnv(): AppEnv['nodeEnv'] {
   throw new Error(`NODE_ENV must be "development", "test" or "production", got "${raw}".`);
 }
 
+function readBoolean(key: string): boolean {
+  const raw = readOptional(key, 'false');
+  if (raw === 'true' || raw === 'false') {
+    return raw === 'true';
+  }
+  throw new Error(`Environment variable ${key} must be "true" or "false", got "${raw}".`);
+}
+
+function readTtlSeconds(key: string, fallback: number): number {
+  const raw = readOptional(key, String(fallback));
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_JWT_TTL_SECONDS) {
+    throw new Error(
+      `Environment variable ${key} must be 1-${String(MAX_JWT_TTL_SECONDS)} seconds, got "${raw}".`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * Production must be given a strong secret. Elsewhere an unset secret becomes a
+ * random one per process, so no default key ever exists in source or in `.env.example`;
+ * the cost is that development tokens stop working when the server restarts.
+ */
+function readJwtSecret(nodeEnv: AppEnv['nodeEnv']): string {
+  const configured = readOptional('JWT_SECRET', '');
+  if (configured === '') {
+    if (nodeEnv === 'production') {
+      throw new Error('Missing required environment variable: JWT_SECRET. See .env.example.');
+    }
+    return randomBytes(MIN_JWT_SECRET_LENGTH).toString('hex');
+  }
+  if (configured.length < MIN_JWT_SECRET_LENGTH) {
+    // The message names the rule, never the value.
+    throw new Error(`JWT_SECRET must be at least ${String(MIN_JWT_SECRET_LENGTH)} characters.`);
+  }
+  return configured;
+}
+
+function readAuthDevLogin(nodeEnv: AppEnv['nodeEnv']): boolean {
+  const enabled = readBoolean('AUTH_DEV_LOGIN');
+  if (enabled && nodeEnv === 'production') {
+    throw new Error(
+      'AUTH_DEV_LOGIN must not be true in production: it issues tokens without a password.',
+    );
+  }
+  return enabled;
+}
+
+const nodeEnv = readNodeEnv();
+
 export const env: AppEnv = {
-  nodeEnv: readNodeEnv(),
+  nodeEnv,
   port: readPort('PORT', 3000),
   apiVersion: readOptional('API_VERSION', 'v1'),
   mongodbUri: readRequired('MONGODB_URI'),
   defaultTenantId: readOptional('DEFAULT_TENANT_ID', 'default'),
+  jwtSecret: readJwtSecret(nodeEnv),
+  jwtTtlSeconds: readTtlSeconds('JWT_TTL_SECONDS', 3600),
+  authDevLogin: readAuthDevLogin(nodeEnv),
 };

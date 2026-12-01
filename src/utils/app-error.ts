@@ -24,6 +24,20 @@ export class ValidationError extends AppError {
   }
 }
 
+/** No usable credentials: the bearer token is missing, malformed, wrongly signed or expired. */
+export class UnauthorizedError extends AppError {
+  public constructor(message: string) {
+    super(message, 401, 'UNAUTHORIZED');
+  }
+}
+
+/** The caller is known but may not perform this operation on this object. */
+export class ForbiddenError extends AppError {
+  public constructor(message = 'You may only act on your own reservations.') {
+    super(message, 403, 'FORBIDDEN');
+  }
+}
+
 export class NotFoundError extends AppError {
   public constructor(message: string) {
     super(message, 404, 'NOT_FOUND');

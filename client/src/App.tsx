@@ -7,8 +7,8 @@ import { UserReservations } from './components/UserReservations';
 import { useReservations } from './hooks/useReservations';
 import { USER_ID_PATTERN, type Resource } from './types/campushub';
 
-// No authentication exists yet (see docs/openapi.yaml), so the student is chosen
-// here; this matches the seeded demo user in the README's curl examples.
+// Switching student signs in through the development token endpoint (docs/openapi.yaml);
+// the default matches the seeded demo user in the README's curl examples.
 const DEMO_USER_ID = 'user-456';
 
 export default function App(): ReactElement {

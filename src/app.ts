@@ -4,11 +4,13 @@ import { connectDatabase } from './config/database';
 import { env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { notFoundHandler } from './middleware/not-found.middleware';
+import { sanitizeRequest } from './middleware/sanitize';
 import { apiRouter } from './routes';
 
 /**
- * Builds the Express application: body parsing, every API router mounted under
- * `/api/<version>`, then the 404 and error middleware last. No route logic and
+ * Builds the Express application: JSON body parsing, request sanitization,
+ * every API router mounted under `/api/<version>`, then the 404 and error
+ * middleware last. No route logic and
  * no `listen()` call, which belongs to `server.ts` so the app stays importable
  * by tests (AGENTS.md §3).
  */
@@ -16,8 +18,10 @@ export function createApp(): Application {
   const app: Application = express();
 
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: true }));
+  // No operation takes more than a few hundred bytes of JSON. Form bodies are not parsed at
+  // all: the contract has none, and `qs` would turn `a[$ne]=` into a nested operator object.
+  app.use(express.json({ limit: '16kb' }));
+  app.use(sanitizeRequest);
 
   app.use(`/api/${env.apiVersion}`, apiRouter);
 
