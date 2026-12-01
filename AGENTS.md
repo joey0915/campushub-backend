@@ -371,7 +371,8 @@ client/src/
 - **Never report success you have not observed.** If a command fails, show the
   failure.
 - CI (`.github/workflows/ci.yml`, Lab 8) runs `npm run lint` and `npm test` on
-  every push and pull request to `main`. When the Jest step fails, its
+  every push and pull request to `main`, and (Lab 10) `npm audit
+--audit-level=high` for both packages. When the Jest step fails, its
   `auto-fix` job gives Claude (Anthropic API, secret `ANTHROPIC_API_KEY`) the
   log, the diff, and the non-test `src/` files involved
   (`src/scripts/auto-heal/`), re-runs lint and the suite
