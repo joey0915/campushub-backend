@@ -259,18 +259,18 @@ and PR. The `Lint` step already runs `eslint-plugin-security`.
 
 ## 5. Verification
 
-| Check                                         | Result                                                                   |
-| --------------------------------------------- | ------------------------------------------------------------------------ |
-| `npm run typecheck`                           | Pass                                                                     |
-| `npm run lint`                                | 0 errors, 18 triaged warnings                                            |
-| `npm run build`                               | Pass                                                                     |
-| `npx jest --coverage`                         | 7 suites, 155 tests pass; 100% statements/branches/lines                 |
-| `npx @redocly/cli lint docs/openapi.yaml`     | Valid (4 pre-existing documented ignores)                                |
-| `npm audit --audit-level=high` (root, client) | Exit 0, 0 high / 0 critical                                              |
-| `client/`: typecheck, lint, build             | Pass                                                                     |
-| `npm run test:e2e`                            | chromium 3/3, webkit 3/3 pass; firefox: browser won't launch (see below) |
-| Manual curl attacks                           | See [security-scan-results.md](security-scan-results.md) §4              |
-| Manual browser check                          | Sign-in, booking, 409 alert, and "API unreachable" alert all work        |
+| Check                                         | Result                                                                                       |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `npm run typecheck`                           | Pass                                                                                         |
+| `npm run lint`                                | 0 errors, 18 triaged warnings                                                                |
+| `npm run build`                               | Pass                                                                                         |
+| `npx jest --coverage`                         | 7 suites, 155 tests pass; 100% statements/branches/lines                                     |
+| `npx @redocly/cli lint docs/openapi.yaml`     | Valid (4 pre-existing documented ignores)                                                    |
+| `npm audit --audit-level=high` (root, client) | Exit 0, 0 high / 0 critical                                                                  |
+| `client/`: typecheck, lint, build             | Pass                                                                                         |
+| `npm run test:e2e`                            | chromium 3/3, webkit 3/3 pass; firefox: browser build can't launch on macOS 27.2 (see below) |
+| Manual curl attacks                           | See [security-scan-results.md](security-scan-results.md) §4                                  |
+| Manual browser check                          | Sign-in, booking, 409 alert, and "API unreachable" alert all work                            |
 
 Every finding has a regression test in
 `src/routes/__tests__/security.routes.test.ts` (401 for missing, forged,
@@ -279,11 +279,15 @@ isolation through the token; the dev-token endpoint; sanitization) and
 `src/services/__tests__/reservation.service.test.ts` (ownership at the service
 layer).
 
-**Firefox E2E:** on this machine, Playwright's Firefox 1572 build exits with
-"Could not find profile folder" before any page loads, even for a bare
-`firefox.launch()` with no app code involved. It is an environment problem,
-unrelated to this change. Reinstall it with `npx playwright install firefox`
-and rerun the suite.
+**Firefox E2E:** on the audit machine (macOS 27.2.1), Playwright's Firefox
+build (`firefox-1572`, Firefox 159.0, from `@playwright/test` 1.65.1, the
+latest release) exits with "Could not find profile folder" before any page
+loads. It fails the same way for a bare `firefox.launch()` with no app code,
+after a forced `npx playwright install --force firefox`, with the temp dir's
+real (`/private/var`) path, and when the binary is run directly with an
+existing profile folder and a clean `HOME`. It is an incompatibility between
+the browser build and this OS, unrelated to this change. Rerun the firefox
+project once Playwright ships a newer Firefox build, or on another machine.
 
 ## 6. Residual risk and follow-ups
 
