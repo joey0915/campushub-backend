@@ -4,6 +4,7 @@ import request from 'supertest';
 import { createApp } from '../../app';
 import { env } from '../../config/env';
 import { expectBody, isErrorResponse, isReservation } from '../../test/contract-guards';
+import { authHeader } from '../../test/auth';
 import { seedResource } from '../../test/fixtures';
 
 const app = createApp();
@@ -11,6 +12,8 @@ const API = `/api/${env.apiVersion}`;
 const CASES = 150;
 // A fixed seed keeps a failure reproducible: rerun and the same payload fails again.
 const SEED = 0x5500_0007;
+// STAFF may book for any userId, so the corpus probes validation rather than ownership.
+const AS_STAFF = authHeader('staff-1', 'STAFF');
 
 /** mulberry32: a tiny deterministic PRNG, so the fuzz corpus is the same on every run. */
 function createRandom(seed: number): () => number {
@@ -95,7 +98,7 @@ describe('POST /reservations under seeded fuzzing', () => {
 
     for (let index = 0; index < CASES; index += 1) {
       const payload = mutatePayload(random, resource._id.toHexString());
-      const res = await request(app).post(`${API}/reservations`).send(payload);
+      const res = await request(app).post(`${API}/reservations`).set(AS_STAFF).send(payload);
       seen.add(res.status);
 
       if (!EXPECTED_STATUSES.includes(res.status)) {

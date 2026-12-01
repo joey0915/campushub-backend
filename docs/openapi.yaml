@@ -5,9 +5,21 @@ info:
   description: |
     API specification for managing campus resources and time-slotted reservations.
 
+    - **Authentication.** Every reservation operation requires an
+      `Authorization: Bearer <JWT>` header (HS256). The token's `sub` is the caller's
+      user id, `tid` their campus tenant and `role` either `STUDENT` or `STAFF`.
+      `GET /resources` is public. Outside production, `POST /auth/dev-token` issues
+      tokens for local development and testing; production has no token endpoint.
+    - **Authorization.** A `STUDENT` may only book, list and cancel their own
+      reservations; a `STAFF` member may act for any user of their campus and is the
+      only role that may confirm a reservation.
     - **Tenancy.** Every request is scoped to the caller's campus tenant. The server
-      resolves the tenant itself and never reads it from the request; until
-      authentication exists, it is the deployment's configured tenant.
+      resolves the tenant itself and never reads it from the request body, query or
+      headers: authenticated operations use the token's `tid`, public ones the
+      deployment's configured tenant.
+    - **Input hardening.** A JSON body key that starts with `$`, contains `.`, or is
+      `__proto__`, `constructor` or `prototype`, and a repeated query parameter, are
+      rejected with 400 `VALIDATION_ERROR` before any operation runs.
     - **Time.** Timestamps are ISO 8601 (RFC 3339) date-times with an explicit
       offset, `Z` or `±HH:MM`. Responses normalize them to UTC.
     - **Errors.** Every 4xx and 5xx response has an `ErrorResponse` body whose
@@ -18,20 +30,77 @@ info:
 servers:
   - url: http://localhost:3000/api/v1
     description: Local Development Server
-# No authentication exists yet. Declared explicitly so the omission is deliberate, not an oversight.
-security: []
+# Every operation needs a bearer token unless it overrides this with `security: []`.
+security:
+  - bearerAuth: []
 tags:
+  - name: Auth
+    description: Access tokens for local development and testing.
   - name: Resources
     description: Bookable campus resources such as rooms, equipment, and labs.
   - name: Reservations
     description: Time-slotted reservations of campus resources.
 paths:
+  /auth/dev-token:
+    post:
+      tags:
+        - Auth
+      operationId: issueDevToken
+      summary: Issue a development access token
+      description: >-
+        Signs a short-lived access token for `userId` on the deployment's configured
+        campus, without a password. It exists only for local development and automated
+        tests: the server enables it only when `AUTH_DEV_LOGIN=true` and refuses to start
+        with that setting in production, so a production deployment answers 404.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevTokenRequest'
+            example:
+              userId: user-456
+      responses:
+        '200':
+          description: A signed bearer token for the requested user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTQ1NiJ9.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresIn: 3600
+        '400':
+          description: >-
+            The body is not a JSON object, `userId` is missing or malformed, `role` is not
+            a known role, or an unknown property was sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: VALIDATION_ERROR
+                message: userId must be 1-64 letters, digits, hyphens or underscores.
+        '404':
+          description: Development tokens are disabled on this deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: NOT_FOUND
+                message: Development tokens are disabled on this deployment.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /resources:
     get:
       tags:
         - Resources
       operationId: listResources
       summary: List campus resources
+      security: []
       description: >-
         Returns the campus's resources in catalogue order, optionally filtered by `type`
         and `isAvailable`; both filters must match when both are given. The `type` filter
@@ -74,7 +143,9 @@ paths:
                   location: Innovation Makerspace
                   isAvailable: true
         '400':
-          description: '`type` was provided but is empty, or `isAvailable` is not `true` or `false`.'
+          description: >-
+            `type` was provided but is empty, `isAvailable` is not `true` or `false`, or a
+            query parameter was repeated.
           content:
             application/json:
               schema:
@@ -99,7 +170,8 @@ paths:
       operationId: createReservation
       summary: Create a reservation
       description: |
-        Reserves a resource for the half-open interval [startTime, endTime). The request
+        Reserves a resource for the half-open interval [startTime, endTime). A `STUDENT`
+        may only book for their own `userId`; `STAFF` may book for anyone. The request
         body is the `Reservation` schema without its read-only `id` and `status`: the
         server assigns `id`, and every new reservation starts `PENDING`. Read-only and
         unknown properties are rejected.
@@ -180,6 +252,17 @@ paths:
               example:
                 code: DOUBLE_BOOKING
                 message: Resource is already reserved for this time slot.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A `STUDENT` tried to book for a `userId` other than their own.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FORBIDDEN
+                message: You may only act on your own reservations.
         '500':
           $ref: '#/components/responses/InternalServerError'
   /reservations/user/{userId}:
@@ -190,7 +273,8 @@ paths:
       summary: List a student's reservations
       description: >-
         Returns every reservation the student holds on the caller's campus, whatever its
-        `status`, ordered by `startTime`. `CANCELLED` reservations are included so the
+        `status`, ordered by `startTime`. A `STUDENT` may only list their own;
+        `STAFF` may list any. `CANCELLED` reservations are included so the
         student can see their history; they no longer hold a slot. A student without
         reservations yields an empty array.
       parameters:
@@ -233,6 +317,17 @@ paths:
               example:
                 code: VALIDATION_ERROR
                 message: userId must be 1-64 letters, digits, hyphens or underscores.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A `STUDENT` asked for another user's reservations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FORBIDDEN
+                message: You may only act on your own reservations.
         '500':
           $ref: '#/components/responses/InternalServerError'
   /reservations/{id}/confirm:
@@ -242,8 +337,8 @@ paths:
       operationId: confirmReservation
       summary: Confirm a reservation
       description: >-
-        Transitions a `PENDING` reservation to `CONFIRMED`. The slot stays held. Takes no
-        request body.
+        Transitions a `PENDING` reservation to `CONFIRMED`. The slot stays held. Only
+        `STAFF` may confirm. Takes no request body.
       parameters:
         - $ref: '#/components/parameters/ReservationId'
       responses:
@@ -273,6 +368,17 @@ paths:
               example:
                 code: INVALID_STATUS_TRANSITION
                 message: Reservation is CANCELLED and cannot become CONFIRMED.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Only `STAFF` may confirm reservations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FORBIDDEN
+                message: This operation requires the STAFF role.
         '500':
           $ref: '#/components/responses/InternalServerError'
   /reservations/{id}/cancel:
@@ -284,7 +390,8 @@ paths:
       description: >-
         Transitions a `PENDING` or `CONFIRMED` reservation to `CANCELLED`, which releases
         its slot at once: a new reservation of the same resource and time succeeds
-        immediately afterwards. Takes no request body.
+        immediately afterwards. A `STUDENT` may only cancel their own reservations;
+        `STAFF` may cancel any on their campus. Takes no request body.
       parameters:
         - $ref: '#/components/parameters/ReservationId'
       responses:
@@ -314,9 +421,29 @@ paths:
               example:
                 code: INVALID_STATUS_TRANSITION
                 message: Reservation is CANCELLED and cannot become CANCELLED.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A `STUDENT` tried to cancel a reservation held by another user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: FORBIDDEN
+                message: You may only act on your own reservations.
         '500':
           $ref: '#/components/responses/InternalServerError'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        HS256-signed JWT whose claims are `sub` (user id), `tid` (campus tenant), `role`
+        (`STUDENT` or `STAFF`), `iat` and `exp`. Tokens with any other algorithm, a bad
+        signature, or a past `exp` are rejected with 401.
   parameters:
     ReservationId:
       name: id
@@ -345,6 +472,53 @@ components:
         - PENDING
         - CONFIRMED
         - CANCELLED
+    Role:
+      type: string
+      description: >-
+        What the caller may do: a `STUDENT` acts only on their own reservations, a
+        `STAFF` member on any reservation of their campus.
+      enum:
+        - STUDENT
+        - STAFF
+    DevTokenRequest:
+      type: object
+      description: Request body of `POST /auth/dev-token`.
+      additionalProperties: false
+      required:
+        - userId
+      properties:
+        userId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The user the token identifies, its `sub` claim.
+          example: user-456
+        role:
+          allOf:
+            - $ref: '#/components/schemas/Role'
+          description: The token's role; defaults to `STUDENT`.
+    AccessToken:
+      type: object
+      description: 'A signed bearer token, sent back as `Authorization: Bearer <accessToken>`.'
+      additionalProperties: false
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+          description: The compact JWT.
+        tokenType:
+          type: string
+          enum:
+            - Bearer
+          description: Always `Bearer`.
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the token expires.
+          example: 3600
     Resource:
       type: object
       description: A bookable campus resource, such as "Study Room 302" or "3D Printer A".
@@ -466,15 +640,26 @@ components:
         code:
           type: string
           description: >-
-            Stable, machine-readable error code: `VALIDATION_ERROR` (400), `NOT_FOUND`
-            (404), `DOUBLE_BOOKING` or `INVALID_STATUS_TRANSITION` (409), or
-            `INTERNAL_SERVER_ERROR` (500).
+            Stable, machine-readable error code: `VALIDATION_ERROR` (400), `UNAUTHORIZED`
+            (401), `FORBIDDEN` (403), `NOT_FOUND` (404), `DOUBLE_BOOKING` or
+            `INVALID_STATUS_TRANSITION` (409), or `INTERNAL_SERVER_ERROR` (500).
           example: DOUBLE_BOOKING
         message:
           type: string
           description: Human-readable explanation of the error.
           example: Resource is already reserved for this time slot.
   responses:
+    Unauthorized:
+      description: >-
+        The `Authorization` header is missing, is not `Bearer <token>`, or the token is
+        malformed, wrongly signed, uses another algorithm, or has expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: UNAUTHORIZED
+            message: A valid bearer token is required.
     InvalidReservationId:
       description: '`id` is not a valid ObjectId.'
       content:

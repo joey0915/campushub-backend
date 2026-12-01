@@ -1,4 +1,4 @@
-import type { ErrorResponse, Reservation, Resource } from '../../shared/contract';
+import type { AccessToken, ErrorResponse, Reservation, Resource } from '../../shared/contract';
 
 /**
  * The server's view of the CampusHub Reservation API contract, `docs/openapi.yaml`:
@@ -34,6 +34,8 @@ export interface ListResourcesResponses {
 export interface CreateReservationResponses {
   readonly 201: Reservation;
   readonly 400: ErrorResponse;
+  readonly 401: ErrorResponse;
+  readonly 403: ErrorResponse;
   readonly 409: ErrorResponse;
   readonly 500: ErrorResponse;
 }
@@ -42,6 +44,8 @@ export interface CreateReservationResponses {
 export interface ListUserReservationsResponses {
   readonly 200: readonly Reservation[];
   readonly 400: ErrorResponse;
+  readonly 401: ErrorResponse;
+  readonly 403: ErrorResponse;
   readonly 500: ErrorResponse;
 }
 
@@ -52,7 +56,17 @@ export interface ListUserReservationsResponses {
 export interface ReservationTransitionResponses {
   readonly 200: Reservation;
   readonly 400: ErrorResponse;
+  readonly 401: ErrorResponse;
+  readonly 403: ErrorResponse;
   readonly 404: ErrorResponse;
   readonly 409: ErrorResponse;
+  readonly 500: ErrorResponse;
+}
+
+/** Response bodies of `POST /auth/dev-token`, keyed by declared status code. */
+export interface IssueDevTokenResponses {
+  readonly 200: AccessToken;
+  readonly 400: ErrorResponse;
+  readonly 404: ErrorResponse;
   readonly 500: ErrorResponse;
 }

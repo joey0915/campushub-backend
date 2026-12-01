@@ -68,6 +68,15 @@ Additionally, as a root `devDependency` only (approved for Lab 9):
 | -------------- | ---------------------------------------------------------- |
 | E2E / browsers | `@playwright/test` (browsers via `npx playwright install`) |
 
+Additionally, as a root `devDependency` only (approved for Lab 10):
+
+| Purpose              | Package                  |
+| -------------------- | ------------------------ |
+| Static security lint | `eslint-plugin-security` |
+
+Authentication uses Node's built-in `node:crypto` (HS256 JWTs in
+`src/utils/jwt.ts`); no JWT package is approved.
+
 Styling is CSS Modules, built into Vite — no Tailwind, CSS-in-JS, or component
 library without approval.
 
@@ -313,9 +322,16 @@ client/src/
 - Never log secrets, tokens, or full request bodies.
 - Every tenant-scoped query filters on `tenantId`. Never trust a `tenantId`
   taken straight from a request body.
-- Until authentication exists, controllers scope every request to
-  `env.defaultTenantId` (`DEFAULT_TENANT_ID`). Replace it with the
-  authenticated caller's tenant — never with a header, query, or body value.
+- Authenticated operations take the tenant and the caller from the verified
+  bearer token (`getAuthenticatedUser` in `src/middleware/auth.ts`), never
+  from a header, query, or body value. Only public operations (the resource
+  catalogue, dev tokens) use `env.defaultTenantId` (`DEFAULT_TENANT_ID`).
+- Every reservation route is guarded by `authenticate`; a STUDENT acts only on
+  their own reservations and ownership of an existing record is checked inside
+  the same atomic query that changes it. `sanitizeRequest` rejects `$`/dotted/
+  prototype keys and repeated query parameters before any controller runs.
+- `AUTH_DEV_LOGIN` (password-less tokens) must never be enabled in production;
+  `env.ts` refuses to boot if it is.
 - Validate and narrow all external input at the controller boundary before it
   reaches a service.
 
@@ -355,7 +371,8 @@ client/src/
 - **Never report success you have not observed.** If a command fails, show the
   failure.
 - CI (`.github/workflows/ci.yml`, Lab 8) runs `npm run lint` and `npm test` on
-  every push and pull request to `main`. When the Jest step fails, its
+  every push and pull request to `main`, and (Lab 10) `npm audit
+--audit-level=high` for both packages. When the Jest step fails, its
   `auto-fix` job gives Claude (Anthropic API, secret `ANTHROPIC_API_KEY`) the
   log, the diff, and the non-test `src/` files involved
   (`src/scripts/auto-heal/`), re-runs lint and the suite

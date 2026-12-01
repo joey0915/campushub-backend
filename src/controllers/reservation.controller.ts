@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 
-import { env } from '../config/env';
+import { assertCanActForUser, getAuthenticatedUser } from '../middleware/auth';
 import { reservationService } from '../services/reservation.service';
 import {
   OBJECT_ID_PATTERN,
@@ -89,18 +89,21 @@ function parseReservationIdParams(params: Request['params']): ReservationIdParam
 
 /**
  * HTTP boundary for the reservation operations in docs/openapi.yaml: every
- * input is narrowed to its contract type here (400 on failure), then exactly
- * one service call; the service's 400/404/409 errors reach the central middleware
- * through asyncHandler. Nothing authenticates the caller yet, so the tenant is
- * the deployment's configured one, never a client-sent value (AGENTS.md §4).
+ * input is narrowed to its contract type here (400 on failure), the caller is
+ * authorized for the `userId` it names (403), then exactly one service call; the
+ * service's 400/403/404/409 errors reach the central middleware through
+ * asyncHandler. The tenant and the caller come from the verified bearer token,
+ * never from a client-sent value (AGENTS.md §4).
  */
 export const reservationController = {
   createReservation: async (
     req: Request,
     res: Response<CreateReservationResponses[201]>,
   ): Promise<void> => {
+    const user = getAuthenticatedUser(req);
     const request = parseCreateReservationRequest(req.body);
-    const reservation = await reservationService.createReservation(env.defaultTenantId, request);
+    assertCanActForUser(user, request.userId);
+    const reservation = await reservationService.createReservation(user.tenantId, request);
 
     res.status(201).json(reservation);
   },
@@ -109,11 +112,10 @@ export const reservationController = {
     req: Request,
     res: Response<ListUserReservationsResponses[200]>,
   ): Promise<void> => {
+    const user = getAuthenticatedUser(req);
     const { userId } = parseListUserReservationsParams(req.params);
-    const reservations = await reservationService.listReservationsForUser(
-      env.defaultTenantId,
-      userId,
-    );
+    assertCanActForUser(user, userId);
+    const reservations = await reservationService.listReservationsForUser(user.tenantId, userId);
 
     res.status(200).json(reservations);
   },
@@ -122,8 +124,9 @@ export const reservationController = {
     req: Request,
     res: Response<ReservationTransitionResponses[200]>,
   ): Promise<void> => {
+    const user = getAuthenticatedUser(req);
     const { id } = parseReservationIdParams(req.params);
-    const reservation = await reservationService.confirmReservation(env.defaultTenantId, id);
+    const reservation = await reservationService.confirmReservation(user.tenantId, id);
 
     res.status(200).json(reservation);
   },
@@ -132,8 +135,9 @@ export const reservationController = {
     req: Request,
     res: Response<ReservationTransitionResponses[200]>,
   ): Promise<void> => {
+    const user = getAuthenticatedUser(req);
     const { id } = parseReservationIdParams(req.params);
-    const reservation = await reservationService.cancelReservation(env.defaultTenantId, id);
+    const reservation = await reservationService.cancelReservation(user.tenantId, id, user);
 
     res.status(200).json(reservation);
   },

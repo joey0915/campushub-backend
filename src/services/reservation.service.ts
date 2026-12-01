@@ -2,13 +2,14 @@ import { Types } from 'mongoose';
 
 import { ReservationModel, type ReservationEntity } from '../models/Reservation.model';
 import { ResourceModel, type ResourceEntity } from '../models/Resource.model';
+import type { Requester } from '../types/auth.types';
 import {
   ACTIVE_RESERVATION_STATUSES,
   type CreateReservationRequest,
   type Reservation,
   type ReservationStatus,
 } from '../types/reservation';
-import { ConflictError, NotFoundError, ValidationError } from '../utils/app-error';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/app-error';
 
 /** The lifecycle: each target status and the statuses a reservation may reach it from. */
 const ALLOWED_TRANSITIONS = {
@@ -79,25 +80,32 @@ export const reservationService = {
     return transitionStatus(tenantId, id, 'CONFIRMED');
   },
 
-  // Cancelling releases the slot at once: the overlap check only counts active statuses.
-  cancelReservation(tenantId: string, id: string): Promise<Reservation> {
-    return transitionStatus(tenantId, id, 'CANCELLED');
+  /**
+   * Cancelling releases the slot at once: the overlap check only counts active statuses.
+   * A STUDENT may cancel only their own reservation; STAFF may cancel any on the campus.
+   */
+  cancelReservation(tenantId: string, id: string, requester: Requester): Promise<Reservation> {
+    const ownerUserId = requester.role === 'STAFF' ? undefined : requester.userId;
+    return transitionStatus(tenantId, id, 'CANCELLED', ownerUserId);
   },
 } as const;
 
 /**
- * Moves a reservation to `target`. The allowed source statuses are part of the
- * update filter, so the check and the write are one atomic operation: two
- * concurrent requests cannot both act on the same starting status.
+ * Moves a reservation to `target`. The allowed source statuses, and the owner when
+ * `ownerUserId` is given, are part of the update filter, so the checks and the write
+ * are one atomic operation: two concurrent requests cannot both act on the same
+ * starting status, and ownership cannot change between being checked and being used.
  */
 async function transitionStatus(
   tenantId: string,
   id: string,
   target: TargetStatus,
+  ownerUserId?: string,
 ): Promise<Reservation> {
   const _id = new Types.ObjectId(id);
+  const owner = ownerUserId === undefined ? {} : { userId: ownerUserId };
   const updated = await ReservationModel.findOneAndUpdate(
-    { _id, tenantId, status: { $in: ALLOWED_TRANSITIONS[target] } },
+    { _id, tenantId, ...owner, status: { $in: ALLOWED_TRANSITIONS[target] } },
     { $set: { status: target } },
     { returnDocument: 'after', runValidators: true },
   )
@@ -107,13 +115,17 @@ async function transitionStatus(
     return toReservation(updated);
   }
 
-  // No match: either the reservation does not exist here, or its status forbids the move.
+  // No match: the reservation does not exist here, belongs to someone else, or its status
+  // forbids the move — checked in that order.
   const current = await ReservationModel.findOne({ _id, tenantId })
-    .select({ status: 1 })
-    .lean<Pick<ReservationEntity, 'status'>>()
+    .select({ status: 1, userId: 1 })
+    .lean<Pick<ReservationEntity, 'status' | 'userId'>>()
     .exec();
   if (current === null) {
     throw new NotFoundError(`Reservation ${id} not found.`);
+  }
+  if (ownerUserId !== undefined && current.userId !== ownerUserId) {
+    throw new ForbiddenError();
   }
   throw new ConflictError(
     `Reservation is ${current.status} and cannot become ${target}.`,

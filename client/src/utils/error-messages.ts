@@ -40,6 +40,10 @@ export function describeApiError(error: unknown, action: ApiAction): string {
       return action === 'cancel'
         ? 'This reservation no longer exists.'
         : `${fallback} ${error.message}`;
+    case 'UNAUTHORIZED':
+      return `${fallback} Your session has expired; switch student to sign in again.`;
+    case 'FORBIDDEN':
+      return `${fallback} You can only manage your own reservations.`;
     case 'VALIDATION_ERROR':
       return `${fallback} ${error.message}`;
     case NETWORK_ERROR_CODE:

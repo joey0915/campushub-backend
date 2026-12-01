@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { authRouter } from './auth.routes';
 import { healthRouter } from './health.routes';
 import { reservationRouter } from './reservation.routes';
 
@@ -7,6 +8,7 @@ import { reservationRouter } from './reservation.routes';
 const apiRouter: Router = Router();
 
 apiRouter.use(healthRouter);
+apiRouter.use(authRouter);
 apiRouter.use(reservationRouter);
 
 export { apiRouter };

@@ -12,6 +12,7 @@ import {
   isReservation,
   isResource,
 } from '../../test/contract-guards';
+import { authHeader } from '../../test/auth';
 import { seedReservation, seedResource, shiftMs } from '../../test/fixtures';
 
 const app = createApp();
@@ -19,6 +20,9 @@ const API = `/api/${env.apiVersion}`;
 const TENANT = env.defaultTenantId;
 const START = '2026-12-01T10:00:00.000Z';
 const END = '2026-12-01T11:00:00.000Z';
+// student-1 holds every seeded reservation; STAFF may confirm and act for anyone.
+const AS_STUDENT = authHeader('student-1');
+const AS_STAFF = authHeader('staff-1', 'STAFF');
 
 function validBody(resourceId: Types.ObjectId): Record<string, unknown> {
   return {
@@ -37,7 +41,10 @@ describe('POST /reservations', () => {
   it('returns 201 Created with the stored reservation', async (): Promise<void> => {
     const resource = await seedResource(TENANT);
 
-    const res = await request(app).post(`${API}/reservations`).send(validBody(resource._id));
+    const res = await request(app)
+      .post(`${API}/reservations`)
+      .set(AS_STUDENT)
+      .send(validBody(resource._id));
 
     expect(res.status).toBe(201);
     expect(res.headers['content-type']).toMatch(/application\/json/);
@@ -58,6 +65,7 @@ describe('POST /reservations', () => {
 
     const res = await request(app)
       .post(`${API}/reservations`)
+      .set(AS_STUDENT)
       .send({ ...validBody(resource._id), startTime: END, endTime: shiftMs(END, 3_600_000) });
 
     expect(res.status).toBe(201);
@@ -73,6 +81,7 @@ describe('POST /reservations', () => {
 
     const res = await request(app)
       .post(`${API}/reservations`)
+      .set(AS_STUDENT)
       .send({ ...validBody(resource._id), startTime, endTime });
 
     expect(res.status).toBe(409);
@@ -84,8 +93,8 @@ describe('POST /reservations', () => {
     const resource = await seedResource(TENANT);
     const body = validBody(resource._id);
 
-    const first = await request(app).post(`${API}/reservations`).send(body);
-    const second = await request(app).post(`${API}/reservations`).send(body);
+    const first = await request(app).post(`${API}/reservations`).set(AS_STUDENT).send(body);
+    const second = await request(app).post(`${API}/reservations`).set(AS_STUDENT).send(body);
 
     expect([first.status, second.status]).toEqual([201, 409]);
   });
@@ -95,7 +104,9 @@ describe('POST /reservations', () => {
     const body = validBody(resource._id);
 
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => request(app).post(`${API}/reservations`).send(body)),
+      Array.from({ length: 5 }, () =>
+        request(app).post(`${API}/reservations`).set(AS_STUDENT).send(body),
+      ),
     );
 
     expect(responses.map((res) => res.status).sort()).toEqual([201, 409, 409, 409, 409]);
@@ -111,7 +122,7 @@ describe('POST /reservations', () => {
           Object.entries(validBody(resource._id)).filter(([key]) => key !== field),
         );
 
-        const res = await request(app).post(`${API}/reservations`).send(body);
+        const res = await request(app).post(`${API}/reservations`).set(AS_STUDENT).send(body);
 
         expect(res.status).toBe(400);
         expect(expectBody(res.body, isErrorResponse)).toEqual({
@@ -140,6 +151,7 @@ describe('POST /reservations', () => {
 
       const res = await request(app)
         .post(`${API}/reservations`)
+        .set(AS_STUDENT)
         .send({ ...validBody(resource._id), startTime });
 
       expect(res.status).toBe(400);
@@ -160,6 +172,7 @@ describe('POST /reservations', () => {
 
       const res = await request(app)
         .post(`${API}/reservations`)
+        .set(AS_STUDENT)
         .send({ ...validBody(resource._id), startTime, endTime });
 
       expect(res.status).toBe(400);
@@ -182,6 +195,7 @@ describe('POST /reservations', () => {
 
       const res = await request(app)
         .post(`${API}/reservations`)
+        .set(AS_STUDENT)
         .send({ ...validBody(resource._id), ...override });
 
       expect(res.status).toBe(400);
@@ -198,6 +212,7 @@ describe('POST /reservations', () => {
     ])('when the body is %s', async (_label, raw): Promise<void> => {
       const res = await request(app)
         .post(`${API}/reservations`)
+        .set(AS_STUDENT)
         .set('Content-Type', 'application/json')
         .send(raw);
 
@@ -206,7 +221,7 @@ describe('POST /reservations', () => {
     });
 
     it('when the body is empty', async (): Promise<void> => {
-      const res = await request(app).post(`${API}/reservations`);
+      const res = await request(app).post(`${API}/reservations`).set(AS_STUDENT);
 
       expect(res.status).toBe(400);
       expectError(res.body, 'VALIDATION_ERROR');
@@ -215,6 +230,7 @@ describe('POST /reservations', () => {
     it('when resourceId refers to no resource', async (): Promise<void> => {
       const res = await request(app)
         .post(`${API}/reservations`)
+        .set(AS_STUDENT)
         .send(validBody(new Types.ObjectId()));
 
       expect(res.status).toBe(400);
@@ -229,7 +245,10 @@ describe('POST /reservations', () => {
       .mockRejectedValue(new Error('connection reset with secret=hunter2'));
     const consoleError = jest.spyOn(console, 'error').mockImplementation((): void => undefined);
 
-    const res = await request(app).post(`${API}/reservations`).send(validBody(resource._id));
+    const res = await request(app)
+      .post(`${API}/reservations`)
+      .set(AS_STUDENT)
+      .send(validBody(resource._id));
 
     expect(res.status).toBe(500);
     expect(expectBody(res.body, isErrorResponse)).toEqual({
@@ -310,7 +329,7 @@ describe('GET /reservations/user/:userId', () => {
       endTime: END,
     });
 
-    const res = await request(app).get(`${API}/reservations/user/student-1`);
+    const res = await request(app).get(`${API}/reservations/user/student-1`).set(AS_STUDENT);
 
     expect(res.status).toBe(200);
     expect(expectList(res.body, isReservation).map((reservation) => reservation.id)).toEqual([
@@ -324,7 +343,7 @@ describe('GET /reservations/user/:userId', () => {
     ['is 65 characters long', 'u'.repeat(65)],
     ['is an invalid percent-encoding', '%E0%A4%A'],
   ])('returns 400 when the userId %s', async (_label, userId): Promise<void> => {
-    const res = await request(app).get(`${API}/reservations/user/${userId}`);
+    const res = await request(app).get(`${API}/reservations/user/${userId}`).set(AS_STUDENT);
 
     expect(res.status).toBe(400);
     expectError(res.body, 'VALIDATION_ERROR');
@@ -345,8 +364,8 @@ describe('PATCH /reservations/:id/confirm and /cancel', () => {
   it('confirms, then cancels, a reservation with 200 each time', async (): Promise<void> => {
     const id = await seedPending();
 
-    const confirmed = await request(app).patch(`${API}/reservations/${id}/confirm`);
-    const cancelled = await request(app).patch(`${API}/reservations/${id}/cancel`);
+    const confirmed = await request(app).patch(`${API}/reservations/${id}/confirm`).set(AS_STAFF);
+    const cancelled = await request(app).patch(`${API}/reservations/${id}/cancel`).set(AS_STUDENT);
 
     expect(confirmed.status).toBe(200);
     expect(expectBody(confirmed.body, isReservation).status).toBe('CONFIRMED');
@@ -356,9 +375,9 @@ describe('PATCH /reservations/:id/confirm and /cancel', () => {
 
   it('returns 409 INVALID_STATUS_TRANSITION when confirming a cancelled reservation', async (): Promise<void> => {
     const id = await seedPending();
-    await request(app).patch(`${API}/reservations/${id}/cancel`);
+    await request(app).patch(`${API}/reservations/${id}/cancel`).set(AS_STUDENT);
 
-    const res = await request(app).patch(`${API}/reservations/${id}/confirm`);
+    const res = await request(app).patch(`${API}/reservations/${id}/confirm`).set(AS_STAFF);
 
     expect(res.status).toBe(409);
     expectError(res.body, 'INVALID_STATUS_TRANSITION');
@@ -367,9 +386,9 @@ describe('PATCH /reservations/:id/confirm and /cancel', () => {
   it.each(['confirm', 'cancel'])(
     'returns 404 when %sing an unknown id',
     async (action): Promise<void> => {
-      const res = await request(app).patch(
-        `${API}/reservations/${new Types.ObjectId().toHexString()}/${action}`,
-      );
+      const res = await request(app)
+        .patch(`${API}/reservations/${new Types.ObjectId().toHexString()}/${action}`)
+        .set(AS_STAFF);
 
       expect(res.status).toBe(404);
       expectError(res.body, 'NOT_FOUND');
@@ -379,7 +398,7 @@ describe('PATCH /reservations/:id/confirm and /cancel', () => {
   it.each(['confirm', 'cancel'])(
     'returns 400 when %sing a malformed id',
     async (action): Promise<void> => {
-      const res = await request(app).patch(`${API}/reservations/not-an-id/${action}`);
+      const res = await request(app).patch(`${API}/reservations/not-an-id/${action}`).set(AS_STAFF);
 
       expect(res.status).toBe(400);
       expectError(res.body, 'VALIDATION_ERROR');

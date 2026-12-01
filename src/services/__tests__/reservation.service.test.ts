@@ -3,8 +3,14 @@ import mongoose, { Types } from 'mongoose';
 import { ReservationModel } from '../../models/Reservation.model';
 import { ResourceModel } from '../../models/Resource.model';
 import { seedReservation, seedResource, shiftMs } from '../../test/fixtures';
+import type { Requester } from '../../types/auth.types';
 import type { CreateReservationRequest } from '../../types/reservation';
-import { ConflictError, NotFoundError, ValidationError } from '../../utils/app-error';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../utils/app-error';
 import { reservationService } from '../reservation.service';
 import { resourceService } from '../resource.service';
 
@@ -12,6 +18,10 @@ const TENANT = 'tenant-a';
 const OTHER_TENANT = 'tenant-b';
 const START = '2026-12-01T10:00:00.000Z';
 const END = '2026-12-01T11:00:00.000Z';
+// seedReservation's default holder, and two callers who do not hold it.
+const OWNER: Requester = { userId: 'student-1', role: 'STUDENT' };
+const OTHER_STUDENT: Requester = { userId: 'student-9', role: 'STUDENT' };
+const STAFF: Requester = { userId: 'staff-1', role: 'STAFF' };
 
 function requestFor(
   resourceId: Types.ObjectId,
@@ -371,7 +381,7 @@ describe('reservationService status transitions', () => {
         throw new Error('seeded reservation vanished');
       }
 
-      await expect(reservationService.cancelReservation(TENANT, id)).resolves.toMatchObject({
+      await expect(reservationService.cancelReservation(TENANT, id, OWNER)).resolves.toMatchObject({
         status: 'CANCELLED',
       });
       await expect(
@@ -391,7 +401,7 @@ describe('reservationService status transitions', () => {
       const transition =
         action === 'confirm'
           ? reservationService.confirmReservation(TENANT, id)
-          : reservationService.cancelReservation(TENANT, id);
+          : reservationService.cancelReservation(TENANT, id, OWNER);
 
       await expect(transition).rejects.toBeInstanceOf(ConflictError);
       await expect(transition).rejects.toMatchObject({ code: 'INVALID_STATUS_TRANSITION' });
@@ -409,11 +419,39 @@ describe('reservationService status transitions', () => {
   it('reports another tenant’s reservation as NotFoundError and leaves it untouched', async (): Promise<void> => {
     const id = await seedWithStatus('PENDING', OTHER_TENANT);
 
-    await expect(reservationService.cancelReservation(TENANT, id)).rejects.toBeInstanceOf(
+    await expect(reservationService.cancelReservation(TENANT, id, OWNER)).rejects.toBeInstanceOf(
       NotFoundError,
     );
     const stored = await ReservationModel.findById(id).lean().exec();
     expect(stored?.status).toBe('PENDING');
+  });
+
+  it('refuses to cancel another student’s reservation and leaves it untouched', async (): Promise<void> => {
+    const id = await seedWithStatus('PENDING');
+
+    await expect(
+      reservationService.cancelReservation(TENANT, id, OTHER_STUDENT),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    const stored = await ReservationModel.findById(id).lean().exec();
+    expect(stored?.status).toBe('PENDING');
+  });
+
+  it('lets STAFF cancel any reservation on the campus', async (): Promise<void> => {
+    const id = await seedWithStatus('CONFIRMED');
+
+    await expect(reservationService.cancelReservation(TENANT, id, STAFF)).resolves.toMatchObject({
+      status: 'CANCELLED',
+    });
+  });
+
+  it('reports an unknown id as NotFoundError even to a non-owner', async (): Promise<void> => {
+    await expect(
+      reservationService.cancelReservation(
+        TENANT,
+        new Types.ObjectId().toHexString(),
+        OTHER_STUDENT,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it('lets exactly one of two concurrent confirms win', async (): Promise<void> => {
@@ -434,7 +472,7 @@ describe('reservationService status transitions', () => {
     const id = await seedWithStatus('PENDING');
 
     await Promise.allSettled([
-      reservationService.cancelReservation(TENANT, id),
+      reservationService.cancelReservation(TENANT, id, OWNER),
       reservationService.confirmReservation(TENANT, id),
     ]);
 

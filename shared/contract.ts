@@ -14,6 +14,10 @@ export type ResourceType = (typeof RESOURCE_TYPES)[number];
 export const RESERVATION_STATUSES = ['PENDING', 'CONFIRMED', 'CANCELLED'] as const;
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
+/** `components/schemas/Role`: a `STUDENT` acts only for themselves, `STAFF` for their campus. */
+export const ROLES = ['STUDENT', 'STAFF'] as const;
+export type Role = (typeof ROLES)[number];
+
 /** `PENDING` and `CONFIRMED` reservations hold their slot; `CANCELLED` ones do not. */
 export const ACTIVE_RESERVATION_STATUSES: readonly ReservationStatus[] = ['PENDING', 'CONFIRMED'];
 
@@ -29,6 +33,23 @@ export function isResourceType(value: unknown): value is ResourceType {
 
 export function isReservationStatus(value: unknown): value is ReservationStatus {
   return RESERVATION_STATUSES.some((status) => status === value);
+}
+
+export function isRole(value: unknown): value is Role {
+  return ROLES.some((role) => role === value);
+}
+
+/** `components/schemas/DevTokenRequest`: the body of `POST /auth/dev-token`. */
+export interface DevTokenRequest {
+  readonly userId: string;
+  readonly role?: Role;
+}
+
+/** `components/schemas/AccessToken`: sent back as `Authorization: Bearer <accessToken>`. */
+export interface AccessToken {
+  readonly accessToken: string;
+  readonly tokenType: 'Bearer';
+  readonly expiresIn: number;
 }
 
 /** `components/schemas/Resource` */

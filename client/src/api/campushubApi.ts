@@ -4,6 +4,7 @@ import { env } from '../config/env';
 import {
   isReservationStatus,
   isResourceType,
+  type AccessToken,
   type CreateReservationRequest,
   type ErrorResponse,
   type Reservation,
@@ -65,6 +66,16 @@ function isResource(value: unknown): value is Resource {
     isResourceType(value.type) &&
     typeof value.location === 'string' &&
     typeof value.isAvailable === 'boolean'
+  );
+}
+
+function isAccessToken(value: unknown): value is AccessToken {
+  return (
+    isRecord(value) &&
+    typeof value.accessToken === 'string' &&
+    value.accessToken !== '' &&
+    value.tokenType === 'Bearer' &&
+    typeof value.expiresIn === 'number'
   );
 }
 
@@ -137,6 +148,32 @@ async function request<T>(
   } catch (error: unknown) {
     throw toApiError(error);
   }
+}
+
+/**
+ * The bearer token every reservation call sends. It lives in memory only, never in
+ * `localStorage`, so a script injected into the page cannot read it back after a reload.
+ */
+let accessToken: string | null = null;
+
+http.interceptors.request.use((config) => {
+  if (accessToken !== null) {
+    config.headers.set('Authorization', `Bearer ${accessToken}`);
+  }
+  return config;
+});
+
+/**
+ * `POST /auth/dev-token` — signs in as `userId` on a development server and keeps the
+ * token for later calls. A failed sign-in also forgets the previous student's token.
+ */
+export async function signIn(userId: string, options: RequestOptions = {}): Promise<void> {
+  accessToken = null;
+  const token = await request(
+    () => http.post<unknown>('/auth/dev-token', { userId }, options),
+    (data) => expectOne(data, isAccessToken, 'access token'),
+  );
+  accessToken = token.accessToken;
 }
 
 /** `GET /resources` — the campus catalogue, optionally filtered by `type`. */

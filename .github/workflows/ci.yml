@@ -43,6 +43,29 @@ jobs:
           path: test-results.log
           retention-days: 7
 
+  # Lab 10: fails the run on any high or critical advisory in either package's
+  # dependency tree. Static security rules (eslint-plugin-security) run in Lint above.
+  security:
+    name: Dependency security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Audit backend dependencies
+        run: npm audit --audit-level=high
+
+      - name: Audit client dependencies
+        working-directory: client
+        run: npm audit --audit-level=high
+
   # Runs only when the Jest step itself failed (not lint or install), and only
   # for branches of this repository: the job holds a write token.
   auto-fix:

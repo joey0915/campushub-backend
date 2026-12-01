@@ -7,9 +7,14 @@ import { isAppError, ValidationError } from '../utils/app-error';
  * body-parser and the router reject malformed input themselves, throwing a
  * native `SyntaxError` (unparseable JSON body) or `URIError` (undecodable URL
  * parameter) tagged `status: 400`. That is the client's mistake, so it becomes
- * a 400 instead of a logged 500 whose stack trace would echo the raw body.
+ * a 400 instead of a logged 500 whose stack trace would echo the raw body. The
+ * same goes for a body over the size limit, which body-parser tags `entity.too.large`.
  */
 function toMalformedRequestError(error: unknown): ValidationError | undefined {
+  // body-parser's `limit` refusal; the contract answers every oversized body with a 400.
+  if (error instanceof Error && 'type' in error && error.type === 'entity.too.large') {
+    return new ValidationError('Request body is too large.');
+  }
   const isParserError = error instanceof SyntaxError || error instanceof URIError;
   if (!isParserError || !('status' in error) || error.status !== 400) {
     return undefined;
