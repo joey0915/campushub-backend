@@ -1,6 +1,7 @@
 // Flat ESLint config. Enforces the typing and async-safety rules in AGENTS.md
 // at build time so violations fail `npm run lint` instead of reaching review.
 import eslint from '@eslint/js';
+import pluginSecurity from 'eslint-plugin-security';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -15,6 +16,8 @@ export default tseslint.config(
   },
   eslint.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
+  // Lab 10 — OWASP-oriented static analysis (injection sinks, unsafe regexes, timing leaks).
+  pluginSecurity.configs.recommended,
   {
     files: ['src/**/*.ts', 'shared/**/*.ts', 'e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: {
@@ -62,6 +65,15 @@ export default tseslint.config(
       ],
       eqeqeq: ['error', 'always'],
       'no-console': 'off', // Allowed in server.ts bootstrap logging only.
+    },
+  },
+  {
+    // Mongoose types each schema path as the `SchemaTypeOptions` class but documents plain
+    // object literals as the way to write them; typescript-eslint 8.74 (the Lab 10 security
+    // upgrade) started flagging that idiom. Scoped to schema files only.
+    files: ['src/models/**/*.model.ts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
     },
   },
 );

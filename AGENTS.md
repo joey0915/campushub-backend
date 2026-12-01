@@ -68,6 +68,15 @@ Additionally, as a root `devDependency` only (approved for Lab 9):
 | -------------- | ---------------------------------------------------------- |
 | E2E / browsers | `@playwright/test` (browsers via `npx playwright install`) |
 
+Additionally, as a root `devDependency` only (approved for Lab 10):
+
+| Purpose              | Package                  |
+| -------------------- | ------------------------ |
+| Static security lint | `eslint-plugin-security` |
+
+Authentication uses Node's built-in `node:crypto` (HS256 JWTs in
+`src/utils/jwt.ts`); no JWT package is approved.
+
 Styling is CSS Modules, built into Vite — no Tailwind, CSS-in-JS, or component
 library without approval.
 
