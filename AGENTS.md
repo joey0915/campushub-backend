@@ -370,8 +370,10 @@ client/src/
   "unreachable" alert rather than a hanging spinner.
 - **Never report success you have not observed.** If a command fails, show the
   failure.
-- CI (`.github/workflows/ci.yml`, Lab 8) runs `npm run lint` and `npm test` on
-  every push and pull request to `main`, and (Lab 10) `npm audit
+- `npm test` (Lab 12) runs the Jest suite with its coverage gate, then the
+  Playwright suite; `npm run test:unit` runs Jest alone.
+- CI (`.github/workflows/ci.yml`, Lab 8) runs `npm run lint` and
+  `npm run test:unit` on every push and pull request to `main`, and (Lab 10) `npm audit
 --audit-level=high` for both packages. When the Jest step fails, its
   `auto-fix` job gives Claude (Anthropic API, secret `ANTHROPIC_API_KEY`) the
   log, the diff, and the non-test `src/` files involved
