@@ -1,53 +1,102 @@
 # CampusHub
 
-Multi-tenant campus resource management system. A backend REST API built with
-TypeScript, Express, and Mongoose (`src/`), and a React + Vite client that
-consumes it ([`client/`](client/README.md)).
+Multi-tenant campus resource management: students browse rooms, labs and
+equipment, book time slots, and manage their bookings. Staff confirm them.
+Each campus is a tenant, and no query can read across tenants.
 
-CS 5500 semester project. Lab 1: context engineering & repository initialization.
-Lab 2: executable specifications & OpenAPI contract design. Lab 3: architecture
-scaffolding & boundary enforcement. Lab 4: reservation lifecycle endpoints and
-the agent steering log in [docs/lab4-steering-log.md](docs/lab4-steering-log.md).
-Lab 5: the React client in [client/](client/README.md), with its error-handling
-audit in [docs/lab5-steering-log.md](docs/lab5-steering-log.md). Lab 6:
-refactoring and context optimization, logged in
-[docs/lab6-steering-log.md](docs/lab6-steering-log.md). Lab 10: security audit,
-threat model and remediation in [docs/security-audit.md](docs/security-audit.md),
-with the scan logs in [docs/security-scan-results.md](docs/security-scan-results.md).
+The repository holds a TypeScript + Express + Mongoose REST API (`src/`), a
+React + Vite client (`client/`), the contract types both share
+(`shared/contract.ts`), and Jest and Playwright test suites. It was built
+over CS 5500 Labs 1–12 by AI coding agents steered by [AGENTS.md](AGENTS.md).
+The steering history is audited in
+[docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md).
 
-## Agent context
+| Link                     | Where                                                                |
+| ------------------------ | -------------------------------------------------------------------- |
+| Live app (frontend)      | Not deployed (Lab 11 was optional and skipped)                       |
+| Live API health check    | Not deployed; locally `http://localhost:3000/api/v1/health`          |
+| Screencast (5 min)       | _Add the public video link here_                                     |
+| API contract             | [docs/openapi.yaml](docs/openapi.yaml)                               |
+| Agent rules              | [AGENTS.md](AGENTS.md)                                               |
+| Prompt trajectory report | [docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md) |
+| Security audit (Lab 10)  | [docs/security-audit.md](docs/security-audit.md)                     |
 
-All AI-agent behavior in this repository is governed by [AGENTS.md](AGENTS.md)
-(the tool-neutral open standard). [CLAUDE.md](CLAUDE.md) simply imports it so
-Claude Code, Cursor, and Copilot are all bound by the same rules. Read
-`AGENTS.md` before contributing — human or agent.
+## What it does
 
-To keep agent context on source code, [.ignore](.ignore) (ripgrep, so Claude
-Code's search tools) and [.cursorignore](.cursorignore) (Cursor) hide build
-output, dependencies, lockfiles, logs, and the historical lab logs, and
-[.claude/settings.json](.claude/settings.json) denies Claude Code reads of
-`.env`, `node_modules/`, `dist/`, and lockfiles (AGENTS.md §8).
+- **Catalogue:** list resources, filtered by type (`ROOM`, `LAB`,
+  `EQUIPMENT`) and availability.
+- **Booking:** a student books a slot. An overlap with an active (`PENDING` or
+  `CONFIRMED`) reservation of the same resource is rejected with `409
+DOUBLE_BOOKING`, even when the requests arrive at the same moment.
+- **Lifecycle:** `PENDING → CONFIRMED` (staff only), and `PENDING` or
+  `CONFIRMED → CANCELLED`. Cancelling frees the slot at once.
+- **My bookings:** a student sees all their reservations, cancelled ones
+  included.
+- **Security:** every reservation operation needs a JWT. The tenant and the
+  caller come from the token, never from the request.
 
-## Requirements
+## Architecture
 
-- Node.js >= 20 (developed on v23.7.0)
-- npm >= 10
-- MongoDB running locally, or a connection string to a remote instance. The
-  reservation API stores everything in it; only the health check works
-  without it.
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI["React components"] --> Hooks["hooks/ (useResources, useReservations)"]
+    Hooks --> Api["api/campushubApi.ts (axios)"]
+  end
+  Api -- "/api/v1 (Vite proxy in dev)" --> MW
+  subgraph "Express API (src/)"
+    MW["middleware: json 16kb, sanitizeRequest, authenticate"] --> Routes["routes/ (wiring only)"]
+    Routes --> Ctrl["controllers/ (validation, status codes)"]
+    Ctrl --> Svc["services/ (business rules, tenantId filters)"]
+    Svc --> Models["models/ (Mongoose schemas)"]
+    Ctrl -. "throws AppError" .-> Err["errorHandler (single, registered last)"]
+  end
+  Models --> DB[("MongoDB")]
+  Contract["shared/contract.ts ↔ docs/openapi.yaml"] -.-> Api
+  Contract -.-> Ctrl
+```
 
-## Setup
+Requests flow in one direction only:
+`HTTP → routes → controllers → services → models → MongoDB`. Routes only wire
+middleware to a controller. Controllers read the request, call exactly one
+service and choose the status code. Services hold all business logic and all
+database access, and never import Express. [AGENTS.md §3](AGENTS.md) defines
+these boundaries, and §3a defines the client's
+`component → hook → campushubApi.ts` flow.
+
+```
+├── src/                 # REST API
+│   ├── app.ts / server.ts     # assembly / process bootstrap
+│   ├── config/env.ts          # the only reader of process.env
+│   ├── routes/ controllers/ services/ models/
+│   ├── middleware/            # auth, sanitize, errorHandler, 404
+│   ├── scripts/seed.ts        # npm run seed
+│   └── test/                  # Jest harness (in-memory MongoDB)
+├── client/              # React + Vite SPA (see client/README.md)
+├── shared/contract.ts   # contract schemas, imported by src/ and client/
+├── e2e/                 # Playwright BDD suite (*.feature + *.spec.ts)
+├── docs/                # OpenAPI contract, steering logs, audits
+└── .github/workflows/ci.yml   # lint, Jest, npm audit, auto-heal
+```
+
+## Local setup
+
+### Requirements
+
+- Node.js >= 20 (developed on v23.7.0) and npm >= 10
+- MongoDB reachable at `MONGODB_URI`, for `npm run dev` only. The test suites
+  start their own in-memory MongoDB.
+
+### Standard Node (supported)
 
 ```bash
 npm install
-cp .env.example .env
+cp .env.example .env            # then edit it, see "Environment variables"
+npm --prefix client install
 ```
 
-Then edit `.env` with your own values. `.env` is gitignored and must never be
-committed.
-
-Start MongoDB and load the demo data before testing (macOS with Homebrew shown;
-any MongoDB reachable at `MONGODB_URI` works):
+Start MongoDB (macOS with Homebrew shown; any MongoDB at `MONGODB_URI`
+works), then load the demo data:
 
 ```bash
 brew tap mongodb/brew && brew install mongodb-community
@@ -55,137 +104,167 @@ brew services start mongodb-community
 npm run seed
 ```
 
-`npm run seed` resets the configured tenant to the demo catalogue below and
-deletes its reservations, so run it again for a clean test run.
+`npm run seed` resets the default tenant to six demo resources (Study Room 302
+is `000000000000000000000101`, 3D Printer A is `000000000000000000000201`) and
+deletes its reservations. Run it again for a clean demo.
+
+Run the API and the client in two terminals:
+
+```bash
+npm run dev                      # API on http://localhost:3000
+npm --prefix client run dev      # client on http://localhost:5173
+```
+
+Open http://localhost:5173. The client signs in as `user-456` through
+`POST /auth/dev-token`, so `.env` needs `AUTH_DEV_LOGIN=true`.
+
+### Docker
+
+Not provided. Containerization and cloud deployment were Lab 11, which was
+optional and was not done. The repository has no `Dockerfile` or
+`docker-compose.yml`, and nothing has been deployed. Use the standard Node
+setup above.
+
+## Environment variables
+
+### API (`.env` at the root, template in [.env.example](.env.example))
+
+| Variable            | Default       | Notes                                                                                                                                             |
+| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`          | `development` | `development`, `test` or `production`. Any other value stops the boot.                                                                            |
+| `PORT`              | `3000`        | 1–65535.                                                                                                                                          |
+| `API_VERSION`       | `v1`          | Routes are mounted at `/api/<version>`.                                                                                                           |
+| `MONGODB_URI`       | _(required)_  | Mongoose connection string. In production a failed connection aborts startup.                                                                     |
+| `DEFAULT_TENANT_ID` | `default`     | Tenant of the public catalogue and of development tokens.                                                                                         |
+| `JWT_SECRET`        | random        | At least 32 characters; **required in production**. Unset elsewhere, a random per-process secret is used, so tokens stop working after a restart. |
+| `JWT_TTL_SECONDS`   | `3600`        | 1–86400.                                                                                                                                          |
+| `AUTH_DEV_LOGIN`    | `false`       | `true` enables password-less `POST /auth/dev-token`. **The server refuses to start with it in production.**                                       |
+
+[src/config/env.ts](src/config/env.ts) is the only module that reads
+`process.env`. It validates every variable at boot, so a bad value fails
+immediately instead of on the first request. `.env` is gitignored and must
+never be committed. Generate a secret with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Client (`client/.env`, optional, template in [client/.env.example](client/.env.example))
+
+| Variable               | Default                 | Notes                                                  |
+| ---------------------- | ----------------------- | ------------------------------------------------------ |
+| `CAMPUSHUB_API_ORIGIN` | `http://localhost:3000` | Where the Vite dev server proxies `/api`.              |
+| `VITE_API_BASE_PATH`   | `/api/v1`               | API prefix, matching `servers[0].url` in the contract. |
+
+The client never sends a `tenantId`; the server resolves it.
 
 ## Scripts
 
-| Command                 | Purpose                                           |
-| ----------------------- | ------------------------------------------------- |
-| `npm run dev`           | Start the API with hot reload (nodemon + ts-node) |
-| `npm run build`         | Compile TypeScript to `dist/`                     |
-| `npm start`             | Run the compiled build                            |
-| `npm run seed`          | Reset MongoDB to the demo catalogue               |
-| `npm run typecheck`     | Type-check with no emit                           |
-| `npm test`              | Jest suites against an in-memory MongoDB          |
-| `npm run test:coverage` | `npm test` plus the 80% coverage gate             |
-| `npm run lint`          | ESLint, including type-aware rules                |
-| `npm run format`        | Apply Prettier                                    |
-| `npm run verify`        | typecheck + lint + format check (run before a PR) |
+| Command                 | Purpose                                                      |
+| ----------------------- | ------------------------------------------------------------ |
+| `npm run dev`           | API with hot reload (nodemon + ts-node)                      |
+| `npm run build`         | Compile to `dist/`                                           |
+| `npm start`             | Run the compiled build                                       |
+| `npm run seed`          | Reset MongoDB to the demo catalogue                          |
+| `npm test`              | **All suites:** Jest with the coverage gate, then Playwright |
+| `npm run test:unit`     | Jest only (what CI runs)                                     |
+| `npm run test:coverage` | Jest with the 80% coverage gate                              |
+| `npm run test:e2e`      | Playwright in Chromium, Firefox and WebKit                   |
+| `npm run typecheck`     | Type-check `src/`, `shared/` and `e2e/`                      |
+| `npm run lint`          | ESLint with type-aware and security rules                    |
+| `npm run verify`        | typecheck + lint + Prettier check                            |
 
-## Health check
+The client has its own `dev`, `build`, `lint` and `typecheck` scripts; run
+them with `npm --prefix client run <script>`.
+
+## Tests
+
+- **Unit and integration (Jest):** service tests in `src/services/__tests__/`,
+  HTTP and fuzz tests through Supertest in `src/routes/__tests__/`, and
+  security tests for auth, IDOR and injection. They run against
+  `mongodb-memory-server`; the first run downloads a `mongod` binary. The
+  coverage gate fails below 80% statements, branches, functions or lines
+  across `src/services/` and `src/controllers/`.
+- **End-to-end (Playwright):** Gherkin scenarios in
+  [e2e/scenarios/reservation.feature](e2e/scenarios/reservation.feature)
+  cover a successful booking, a double-booking conflict and an unavailable
+  resource. Playwright starts its own API on an in-memory MongoDB (port 3100)
+  and its own client (port 5174), so a running dev stack is never touched.
+  Install the browsers once with `npx playwright install`.
 
 ```bash
-npm run dev
-# in another terminal:
-curl -i http://localhost:3000/api/v1/health
+npm test
 ```
 
-```json
-{
-  "status": "ok",
-  "service": "campushub-backend",
-  "apiVersion": "v1",
-  "environment": "development",
-  "uptimeSeconds": 11,
-  "timestamp": "2026-09-22T03:02:40.431Z",
-  "dependencies": { "database": "connected" }
-}
-```
+**Known issue:** on macOS 27.2, Playwright's Firefox build cannot start
+(`Could not find profile folder`), even after a forced reinstall. Chromium and
+WebKit pass. See [docs/security-audit.md §5](docs/security-audit.md).
 
-This is a **liveness** check: a reachable process always answers `200`. If
-MongoDB is unreachable, `status` is `"degraded"` and `dependencies.database`
-reports `"disconnected"` instead of the request failing. In development the API
-also boots without MongoDB so routes that do not touch the database stay
-testable; in production a failed database connection aborts startup.
+## CI/CD
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and
+pull request to `main`:
+
+1. **Lint and test:** `npm ci`, `npm run lint`, `npm run test:unit`.
+2. **Dependency security scan:** `npm audit --audit-level=high` for both
+   packages.
+3. **Auto-heal:** runs only if the Jest step failed. It sends the failure log,
+   the diff and the relevant source files to Claude, applies the returned patch
+   (non-test `src/` files only), re-runs lint and Jest, and opens a
+   `fix/auto-heal-<run_id>` PR. A human must audit and record the review before
+   merging.
 
 ## Reservation API
 
 The API is contract-first: [docs/openapi.yaml](docs/openapi.yaml) (OpenAPI
-3.0.3) was written before the code and is the authoritative contract.
-[src/types/reservation.ts](src/types/reservation.ts) mirrors its schemas and
-[src/routes/reservation.routes.ts](src/routes/reservation.routes.ts) wires its
-operations under `/api/v1`.
+3.0.3) is authoritative, and `shared/contract.ts` declares its schemas once
+for both server and client. All paths are under `/api/v1`.
 
-| Operation                                                     | Success | Errors        |
-| ------------------------------------------------------------- | ------- | ------------- |
-| `GET /resources` (optional `?type=ROOM`, `?isAvailable=true`) | 200     | 400           |
-| `POST /reservations`                                          | 201     | 400, 409      |
-| `GET /reservations/user/{userId}`                             | 200     | 400           |
-| `PATCH /reservations/{id}/confirm`                            | 200     | 400, 404, 409 |
-| `PATCH /reservations/{id}/cancel`                             | 200     | 400, 404, 409 |
+| Operation                                                     | Auth         | Success | Errors                  |
+| ------------------------------------------------------------- | ------------ | ------- | ----------------------- |
+| `GET /health`                                                 | public       | 200     | —                       |
+| `GET /resources` (optional `?type=ROOM`, `?isAvailable=true`) | public       | 200     | 400                     |
+| `POST /auth/dev-token` (only with `AUTH_DEV_LOGIN=true`)      | public       | 200     | 400, 404                |
+| `POST /reservations`                                          | bearer       | 201     | 400, 401, 403, 409      |
+| `GET /reservations/user/{userId}`                             | bearer       | 200     | 400, 401, 403           |
+| `PATCH /reservations/{id}/confirm`                            | bearer STAFF | 200     | 400, 401, 403, 404, 409 |
+| `PATCH /reservations/{id}/cancel`                             | bearer       | 200     | 400, 401, 403, 404, 409 |
 
-Lint the contract (Redocly runs through `npx`; it is not a project
-dependency):
+Errors share one body, `{ "code": "...", "message": "..." }`, with codes such
+as `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`,
+`DOUBLE_BOOKING` and `INVALID_STATUS_TRANSITION`.
 
-```bash
-npx @redocly/cli lint docs/openapi.yaml
-```
+Rules the contract pins down:
 
-Behavior the contract pins down:
+- **Time** values are ISO 8601 with an explicit offset, returned in UTC.
+  `endTime` must be later than `startTime`. Intervals are half-open, so
+  back-to-back slots never conflict.
+- **Concurrency:** five simultaneous identical bookings give exactly one `201`
+  and four `409`s (optimistic compare-and-set on an internal
+  `bookingVersion`). Status changes are single atomic updates.
+- **Authorization:** a `STUDENT` books, lists and cancels only their own
+  reservations; only `STAFF` confirms; staff act for anyone on their campus.
+- **Validation:** unknown properties, read-only `id`/`status`, a `resourceId`
+  that matches no resource, and `$`/dotted keys are all `400`.
 
-- **Storage** is MongoDB, through the Mongoose models in `src/models/`. IDs are
-  ObjectIds; `npm run seed` loads fixed ones, e.g. `000000000000000000000101`
-  (Study Room 302) and `000000000000000000000201` (3D Printer A).
-- **Time** values are ISO 8601 date-times with an explicit offset (`Z` or
-  `±HH:MM`), returned in UTC. `endTime` must be later than `startTime`.
-- **Conflicts** use half-open intervals: a slot that overlaps an active
-  (`PENDING` or `CONFIRMED`) reservation of the same resource is a `409`
-  `DOUBLE_BOOKING`, while back-to-back slots are fine. New reservations start
-  `PENDING`.
-- **Lifecycle:** `PENDING → CONFIRMED`, and `PENDING` or `CONFIRMED →
-CANCELLED`. Any other move is a `409` `INVALID_STATUS_TRANSITION`, and an
-  unknown reservation id is a `404` `NOT_FOUND`. The status check is part of the
-  update filter, so concurrent requests cannot both succeed. Cancelling frees
-  the slot at once.
-- **A student's reservations** are all of them, `CANCELLED` included, ordered
-  by `startTime`.
-- **Validation** failures are a `400` `VALIDATION_ERROR`: missing or malformed
-  fields, read-only `id`/`status`, unknown properties, a `resourceId` that
-  matches no resource, an empty `?type=`, or an `?isAvailable=` other than
-  `true`/`false`. An unknown type such as
-  `?type=STUDY_ROOM` matches nothing and returns `[]`.
-- **Authentication (Lab 10):** every reservation operation needs
-  `Authorization: Bearer <JWT>` (`401 UNAUTHORIZED` otherwise). A `STUDENT` may
-  only book, list and cancel their own reservations; only `STAFF` may confirm,
-  and STAFF may act for anyone on their campus (`403 FORBIDDEN`). With
-  `AUTH_DEV_LOGIN=true` (never allowed in production), `POST /auth/dev-token`
-  issues tokens for local development.
-- **Tenancy:** authenticated requests use the token's tenant; the public
-  catalogue uses `DEFAULT_TENANT_ID`. Clients can never choose the tenant.
-
-Try it with `npm run dev` running and `AUTH_DEV_LOGIN=true` in `.env`:
+Try it with `npm run dev` running and `AUTH_DEV_LOGIN=true`:
 
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/dev-token \
   -H 'Content-Type: application/json' -d '{"userId":"user-456"}' | jq -r .accessToken)
 STAFF=$(curl -s -X POST http://localhost:3000/api/v1/auth/dev-token \
   -H 'Content-Type: application/json' -d '{"userId":"staff-1","role":"STAFF"}' | jq -r .accessToken)
-curl -i http://localhost:3000/api/v1/resources
+curl -i http://localhost:3000/api/v1/health
 curl -i "http://localhost:3000/api/v1/resources?type=ROOM&isAvailable=true"
 curl -i -X POST http://localhost:3000/api/v1/reservations \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"resourceId":"000000000000000000000101","userId":"user-456","startTime":"2026-10-01T10:00:00Z","endTime":"2026-10-01T11:00:00Z"}'
+  -d '{"resourceId":"000000000000000000000101","userId":"user-456","startTime":"2026-12-20T10:00:00Z","endTime":"2026-12-20T11:00:00Z"}'
 curl -i http://localhost:3000/api/v1/reservations/user/user-456 -H "Authorization: Bearer $TOKEN"
 curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/confirm -H "Authorization: Bearer $STAFF"
 curl -i -X PATCH http://localhost:3000/api/v1/reservations/<id>/cancel -H "Authorization: Bearer $TOKEN"
 ```
 
-The first `POST` answers `201`:
-
-```json
-{
-  "id": "6ac472da99227caf4851129f",
-  "resourceId": "000000000000000000000101",
-  "userId": "user-456",
-  "startTime": "2026-10-01T10:00:00.000Z",
-  "endTime": "2026-10-01T11:00:00.000Z",
-  "status": "PENDING"
-}
-```
-
-Sending it again answers `409` with the lab's `ErrorResponse`, a `code` and a
-`message`:
+Sending the same `POST` twice answers `409`:
 
 ```json
 {
@@ -194,105 +273,33 @@ Sending it again answers `409` with the lab's `ErrorResponse`, a `code` and a
 }
 ```
 
-### Contract audit (Lab 2 Part 3)
+The health check is a liveness probe: it always answers `200`, and reports
+`"status": "degraded"` with `dependencies.database: "disconnected"` when
+MongoDB is unreachable. Lint the contract with
+`npx @redocly/cli lint docs/openapi.yaml`.
 
-- **Route paths match the spec exactly.** `reservation.routes.ts` declares
-  `/resources`, `/reservations`, `/reservations/user/:userId`,
-  `/reservations/:id/confirm`, and `/reservations/:id/cancel`, mounted under
-  `/api/v1`, the contract's server URL.
-- **Status codes are typed per operation.** `ListResourcesResponses`,
-  `CreateReservationResponses`, `ListUserReservationsResponses`, and
-  `ReservationTransitionResponses` (confirm and cancel) map every status the
-  contract declares to its body type, and each controller's `Response` is
-  typed with its success entry (`200` or `201`). `400`, `404`, and `409` are
-  thrown as `ValidationError`, `NotFoundError`, and `ConflictError`; anything
-  unexpected becomes the central handler's `500`. `POST /reservations` uses
-  exactly the lab's `201`, `400`, `409`, and `500`.
-- **Request fields match the schema.** The body accepts exactly `resourceId`,
-  `userId`, `startTime`, and `endTime`; the read-only `id` and `status` and
-  any unknown property are rejected with `400`.
+## Working with AI agents
 
-## Client (Lab 5)
+All agent behavior is governed by [AGENTS.md](AGENTS.md), a tool-neutral
+file. [CLAUDE.md](CLAUDE.md) imports it, so Claude Code, Cursor and Copilot
+follow the same rules. Read it before contributing, human or agent. Agent
+search is kept on source code by [.ignore](.ignore), [.cursorignore](.cursorignore)
+and the read denials in [.claude/settings.json](.claude/settings.json)
+(AGENTS.md §8).
 
-With the API running, start the client from `client/`:
+## Project history
 
-```bash
-cd client
-npm install
-npm run dev   # http://localhost:5173, proxies /api to the backend
-```
-
-It browses and filters resources, books a slot with client-side validation,
-and lists and cancels the student's reservations. Every async view has explicit
-loading and error states: a double booking shows the 409 `DOUBLE_BOOKING`
-alert, and a stopped API shows an "unreachable" alert with Retry. See
-[client/README.md](client/README.md) and the audit in
-[docs/lab5-steering-log.md](docs/lab5-steering-log.md).
-
-## Tests (Lab 7)
-
-```bash
-npm test                 # or: npx jest --coverage
-```
-
-Jest + ts-jest + Supertest run against `mongodb-memory-server`, so no local
-MongoDB is needed (the first run downloads a `mongod` binary). Service unit
-tests live in `src/services/__tests__/`, HTTP integration and seeded fuzz tests
-in `src/routes/__tests__/`, and the harness in `src/test/`. `--coverage`
-fails below 80% statements, branches, functions, or lines across
-`src/services/` and `src/controllers/`. See
-[docs/lab7-steering-log.md](docs/lab7-steering-log.md).
-
-## Architecture
-
-Requests flow in one direction only. See [AGENTS.md §3](AGENTS.md) for the
-enforced boundaries.
-
-```
-HTTP → routes → controllers → services → models → MongoDB
-```
-
-```
-docs/
-├── openapi.yaml                    # The API contract (source of truth)
-├── lab4-steering-log.md            # Lab 4 agent failure-loop log
-├── lab5-steering-log.md            # Lab 5 client log + error-handling audit
-└── lab6-steering-log.md            # Lab 6 bloat audit + refactoring log
-client/                             # React + Vite client (see client/README.md)
-shared/
-└── contract.ts                     # Contract schemas, imported by src/ and client/
-src/
-├── app.ts                          # Routers + middleware; DB connection shell
-├── server.ts                       # Bootstrap: await DB, listen, shutdown
-├── config/
-│   ├── env.ts                      # The only module that reads process.env
-│   └── database.ts                 # Mongoose lifecycle + connection state
-├── routes/
-│   ├── index.ts                    # Mounts feature routers under /api/v1
-│   ├── health.routes.ts            # Wiring only
-│   └── reservation.routes.ts       # Wiring for every contract operation
-├── controllers/
-│   ├── health.controller.ts        # req/res + status codes, no DB access
-│   ├── resource.controller.ts      # Query validation → 200
-│   └── reservation.controller.ts   # Body/param validation → 201 / 200
-├── services/
-│   ├── health.service.ts           # Business logic, no Express imports
-│   ├── resource.service.ts         # Catalogue queries via ResourceModel
-│   └── reservation.service.ts      # Double booking + status lifecycle
-├── models/                         # Mongoose schemas + interfaces only
-│   ├── Resource.model.ts
-│   ├── Reservation.model.ts        # resourceId: ObjectId ref → Resource
-│   └── User.model.ts
-├── scripts/
-│   └── seed.ts                     # npm run seed: demo catalogue
-├── middleware/
-│   ├── not-found.middleware.ts     # Unmatched routes → typed 404
-│   └── errorHandler.ts             # The single error formatter
-├── types/
-│   ├── reservation.ts              # shared/contract.ts + per-operation types
-│   └── health.types.ts
-└── utils/
-    ├── app-error.ts                # Typed domain errors
-    ├── async-handler.ts            # Promise rejection → error middleware
-    └── validation.ts               # JSON-object and ISO 8601 guards
-```
+| Lab | Topic                                | Record                                                               |
+| --- | ------------------------------------ | -------------------------------------------------------------------- |
+| 1   | Context engineering, AGENTS.md       | commit `16d59c6`                                                     |
+| 2   | OpenAPI contract and endpoints       | [docs/openapi.yaml](docs/openapi.yaml)                               |
+| 3   | 3-tier scaffolding on MongoDB        | commit `ba3eb8c`                                                     |
+| 4   | Reservation lifecycle                | [docs/lab4-steering-log.md](docs/lab4-steering-log.md)               |
+| 5   | React client                         | [docs/lab5-steering-log.md](docs/lab5-steering-log.md)               |
+| 6   | Refactoring and context optimization | [docs/lab6-steering-log.md](docs/lab6-steering-log.md)               |
+| 7   | Jest suite, coverage, race fix       | [docs/lab7-steering-log.md](docs/lab7-steering-log.md)               |
+| 8   | CI with auto-heal                    | [.github/workflows/ci.yml](.github/workflows/ci.yml)                 |
+| 9   | Playwright BDD E2E                   | [e2e/](e2e/)                                                         |
+| 10  | Security audit and remediation       | [docs/security-audit.md](docs/security-audit.md)                     |
+| 11  | Deployment (optional, not done)      | —                                                                    |
+| 12  | Capstone audit and handoff           | [docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md) |
