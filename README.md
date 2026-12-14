@@ -13,8 +13,8 @@ The steering history is audited in
 
 | Link                     | Where                                                                |
 | ------------------------ | -------------------------------------------------------------------- |
-| Live app (frontend)      | _Render URL, added after the first deploy_                           |
-| Live API health check    | _Render URL_ + `/api/v1/health`                                      |
+| Live app (frontend)      | https://campushub-17st.onrender.com                                  |
+| Live API health check    | https://campushub-17st.onrender.com/api/v1/health                    |
 | Screencast (5 min)       | _Add the public video link here_                                     |
 | API contract             | [docs/openapi.yaml](docs/openapi.yaml)                               |
 | Agent rules              | [AGENTS.md](AGENTS.md)                                               |
@@ -157,7 +157,9 @@ The live app is the same Docker image on Render's free plan, described by
 4. Wait for the deploy, then check `https://<service>.onrender.com/api/v1/health`.
 
 A free Render service sleeps after about 15 minutes without traffic, so the
-first request after that takes up to a minute.
+first request after that takes up to a minute. The live app signs in as
+`user-456` (student) or `staff-1` (staff); the demo password is shared with
+reviewers separately and is not in this repository.
 
 ## Environment variables
 
