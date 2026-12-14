@@ -28,6 +28,12 @@ Every tenant-scoped resource is isolated by a `tenantId`. Assume multi-tenancy
 in every schema and query you write: a query that can read across tenants is a
 bug, not a feature.
 
+**Deployment (Lab 11):** the root `Dockerfile` builds one production image in
+which Express serves the API under `/api/v1` and the built client at `/`
+(`CLIENT_DIST_DIR`). `docker-compose.yml` runs it locally with MongoDB, and
+`render.yaml` deploys it to Render against MongoDB Atlas. All configuration is
+environment variables; no image, compose file or blueprint holds a secret.
+
 ---
 
 ## 2. Tech Stack & Libraries
@@ -392,6 +398,9 @@ client/src/
   on its patch, and opens a `fix/auto-heal-<run_id>` PR against the broken
   branch. Such a PR is merged only after a human audit, recorded in its
   description, confirms it fixed source code rather than a test assertion.
+- CI's `docker` job (Lab 11) builds the image with `docker compose up --build
+--wait`, seeds it, and checks health, the client page, password login and
+  that `POST /auth/dev-token` answers 404 in production.
 
 ---
 

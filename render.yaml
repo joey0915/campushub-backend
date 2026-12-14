@@ -1,0 +1,14 @@
+# Render Blueprint: one Docker web service on the free plan. MONGODB_URI (a MongoDB
+# Atlas connection string) is entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: campushub
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

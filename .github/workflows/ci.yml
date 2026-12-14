@@ -66,6 +66,44 @@ jobs:
         working-directory: client
         run: npm audit --audit-level=high
 
+  # Lab 11: builds the production image and checks the compose stack end to end, since
+  # `docker compose up` is the supported way to run the production build locally.
+  docker:
+    name: Docker image smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Throwaway values for this run only; nothing here is a real credential.
+      - name: Generate run-only secrets
+        run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "SEED_DEMO_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+
+      - name: Build and start the stack
+        run: docker compose up --build --detach --wait
+
+      - name: Seed, then check health, the client page and password login
+        run: |
+          docker compose run --rm app node dist/src/scripts/seed.js
+          curl --fail --silent http://localhost:3000/api/v1/health
+          curl --fail --silent http://localhost:3000/ | grep -q '<div id="root">'
+          jq -n --arg password "$SEED_DEMO_PASSWORD" '{userId: "user-456", password: $password}' |
+            curl --fail --silent -X POST http://localhost:3000/api/v1/auth/login \
+              -H 'Content-Type: application/json' --data-binary @- | jq -e '.tokenType == "Bearer"'
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            -X POST http://localhost:3000/api/v1/auth/dev-token \
+            -H 'Content-Type: application/json' -d '{"userId":"user-456"}')
+          test "$status" = 404
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
+
   # Runs only when the Jest step itself failed (not lint or install), and only
   # for branches of this repository: the job holds a write token.
   auto-fix:

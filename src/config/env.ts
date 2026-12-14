@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 
 import dotenv from 'dotenv';
 
@@ -23,6 +24,8 @@ export interface AppEnv {
   readonly authDevLogin: boolean;
   /** Password `npm run seed` gives the demo accounts; `null` seeds them without one. Never logged. */
   readonly seedDemoPassword: string | null;
+  /** Absolute path of the built client (`client/dist`) to serve at `/`; `null` serves only the API. */
+  readonly clientDistDir: string | null;
 }
 
 const MIN_JWT_SECRET_LENGTH = 32;
@@ -126,6 +129,11 @@ function readSeedDemoPassword(): string | null {
   return configured;
 }
 
+function readOptionalPath(key: string): string | null {
+  const configured = readOptional(key, '');
+  return configured === '' ? null : resolve(configured);
+}
+
 const nodeEnv = readNodeEnv();
 
 export const env: AppEnv = {
@@ -138,4 +146,5 @@ export const env: AppEnv = {
   jwtTtlSeconds: readTtlSeconds('JWT_TTL_SECONDS', 3600),
   authDevLogin: readAuthDevLogin(nodeEnv),
   seedDemoPassword: readSeedDemoPassword(),
+  clientDistDir: readOptionalPath('CLIENT_DIST_DIR'),
 };
