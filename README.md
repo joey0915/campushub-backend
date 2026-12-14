@@ -13,8 +13,8 @@ The steering history is audited in
 
 | Link                     | Where                                                                |
 | ------------------------ | -------------------------------------------------------------------- |
-| Live app (frontend)      | Not deployed (Lab 11 was optional and skipped)                       |
-| Live API health check    | Not deployed; locally `http://localhost:3000/api/v1/health`          |
+| Live app (frontend)      | _Render URL, added after the first deploy_                           |
+| Live API health check    | _Render URL_ + `/api/v1/health`                                      |
 | Screencast (5 min)       | _Add the public video link here_                                     |
 | API contract             | [docs/openapi.yaml](docs/openapi.yaml)                               |
 | Agent rules              | [AGENTS.md](AGENTS.md)                                               |
@@ -32,7 +32,8 @@ DOUBLE_BOOKING`, even when the requests arrive at the same moment.
   `CONFIRMED → CANCELLED`. Cancelling frees the slot at once.
 - **My bookings:** a student sees all their reservations, cancelled ones
   included.
-- **Security:** every reservation operation needs a JWT. The tenant and the
+- **Security:** students and staff sign in with a password (`POST /auth/login`);
+  every reservation operation needs the resulting JWT. The tenant and the
   caller come from the token, never from the request.
 
 ## Architecture
@@ -115,30 +116,65 @@ npm run dev                      # API on http://localhost:3000
 npm --prefix client run dev      # client on http://localhost:5173
 ```
 
-Open http://localhost:5173. The client signs in as `user-456` through
-`POST /auth/dev-token`, so `.env` needs `AUTH_DEV_LOGIN=true`.
+Open http://localhost:5173. In development the client signs in as `user-456`
+through `POST /auth/dev-token` (any student ID works with **Switch**), so `.env`
+needs `AUTH_DEV_LOGIN=true`.
 
-### Docker
+### Docker (production build)
 
-Not provided. Containerization and cloud deployment were Lab 11, which was
-optional and was not done. The repository has no `Dockerfile` or
-`docker-compose.yml`, and nothing has been deployed. Use the standard Node
-setup above.
+Needs Docker Desktop (or any Docker Engine with Compose v2). The image is the
+production build: `NODE_ENV=production`, password sign-in only, and one
+process serving both the API and the client.
+
+```bash
+cp .env.example .env    # set JWT_SECRET (32+ chars) and SEED_DEMO_PASSWORD (12+ chars)
+docker compose up --build
+```
+
+In a second terminal, load the demo data once (it lives in the `mongo-data`
+volume until `docker compose down --volumes`):
+
+```bash
+docker compose run --rm app node dist/src/scripts/seed.js
+```
+
+Open http://localhost:3000 and sign in as `user-456` (student) or `staff-1`
+(staff) with `SEED_DEMO_PASSWORD`.
+
+## Deployment (Render + MongoDB Atlas)
+
+The live app is the same Docker image on Render's free plan, described by
+[render.yaml](render.yaml), with the database on MongoDB Atlas's free tier.
+
+1. **Atlas:** create a free M0 cluster and a database user, and allow access
+   from anywhere (`0.0.0.0/0`), because Render's free plan has no fixed IP. Copy
+   the connection string and put a database name in it, e.g.
+   `mongodb+srv://<user>:<password>@<cluster>/campushub`.
+2. **Seed Atlas once** from your machine:
+   `MONGODB_URI='<atlas uri>' SEED_DEMO_PASSWORD='<demo password>' npm run seed`.
+3. **Render:** New → Blueprint, pick this repository, and enter `MONGODB_URI`
+   when asked. Render generates `JWT_SECRET` and sets `PORT` itself.
+4. Wait for the deploy, then check `https://<service>.onrender.com/api/v1/health`.
+
+A free Render service sleeps after about 15 minutes without traffic, so the
+first request after that takes up to a minute.
 
 ## Environment variables
 
 ### API (`.env` at the root, template in [.env.example](.env.example))
 
-| Variable            | Default       | Notes                                                                                                                                             |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`          | `development` | `development`, `test` or `production`. Any other value stops the boot.                                                                            |
-| `PORT`              | `3000`        | 1–65535.                                                                                                                                          |
-| `API_VERSION`       | `v1`          | Routes are mounted at `/api/<version>`.                                                                                                           |
-| `MONGODB_URI`       | _(required)_  | Mongoose connection string. In production a failed connection aborts startup.                                                                     |
-| `DEFAULT_TENANT_ID` | `default`     | Tenant of the public catalogue and of development tokens.                                                                                         |
-| `JWT_SECRET`        | random        | At least 32 characters; **required in production**. Unset elsewhere, a random per-process secret is used, so tokens stop working after a restart. |
-| `JWT_TTL_SECONDS`   | `3600`        | 1–86400.                                                                                                                                          |
-| `AUTH_DEV_LOGIN`    | `false`       | `true` enables password-less `POST /auth/dev-token`. **The server refuses to start with it in production.**                                       |
+| Variable             | Default       | Notes                                                                                                                                             |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`           | `development` | `development`, `test` or `production`. Any other value stops the boot.                                                                            |
+| `PORT`               | `3000`        | 1–65535.                                                                                                                                          |
+| `API_VERSION`        | `v1`          | Routes are mounted at `/api/<version>`.                                                                                                           |
+| `MONGODB_URI`        | _(required)_  | Mongoose connection string. In production a failed connection aborts startup.                                                                     |
+| `DEFAULT_TENANT_ID`  | `default`     | Tenant of the public catalogue and of development tokens.                                                                                         |
+| `JWT_SECRET`         | random        | At least 32 characters; **required in production**. Unset elsewhere, a random per-process secret is used, so tokens stop working after a restart. |
+| `JWT_TTL_SECONDS`    | `3600`        | 1–86400.                                                                                                                                          |
+| `AUTH_DEV_LOGIN`     | `false`       | `true` enables password-less `POST /auth/dev-token`. **The server refuses to start with it in production.**                                       |
+| `SEED_DEMO_PASSWORD` | _(none)_      | Used by `npm run seed` only: the password of the demo accounts `user-456` and `staff-1`, 12–128 characters. Unset, they are seeded without one.   |
+| `CLIENT_DIST_DIR`    | _(none)_      | Serve the built client from this directory at `/`. The Docker image sets it; leave it empty in development.                                       |
 
 [src/config/env.ts](src/config/env.ts) is the only module that reads
 `process.env`. It validates every variable at boot, so a bad value fails
@@ -151,10 +187,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 ### Client (`client/.env`, optional, template in [client/.env.example](client/.env.example))
 
-| Variable               | Default                 | Notes                                                  |
-| ---------------------- | ----------------------- | ------------------------------------------------------ |
-| `CAMPUSHUB_API_ORIGIN` | `http://localhost:3000` | Where the Vite dev server proxies `/api`.              |
-| `VITE_API_BASE_PATH`   | `/api/v1`               | API prefix, matching `servers[0].url` in the contract. |
+| Variable               | Default                 | Notes                                                                                                     |
+| ---------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `CAMPUSHUB_API_ORIGIN` | `http://localhost:3000` | Where the Vite dev server proxies `/api`.                                                                 |
+| `VITE_API_BASE_PATH`   | `/api/v1`               | API prefix, matching `servers[0].url` in the contract.                                                    |
+| `VITE_AUTH_MODE`       | `dev`                   | `dev`: switch student via dev tokens. `password`: sign-in form for `POST /auth/login` (the Docker build). |
 
 The client never sends a `tenantId`; the server resolves it.
 
@@ -213,6 +250,9 @@ pull request to `main`:
    (non-test `src/` files only), re-runs lint and Jest, and opens a
    `fix/auto-heal-<run_id>` PR. A human must audit and record the review before
    merging.
+4. **Docker image smoke test:** `docker compose up --build --wait`, seed, then
+   check health, the client page, password login, and that development tokens
+   are off (404).
 
 ## Reservation API
 
@@ -224,6 +264,7 @@ for both server and client. All paths are under `/api/v1`.
 | ------------------------------------------------------------- | ------------ | ------- | ----------------------- |
 | `GET /health`                                                 | public       | 200     | —                       |
 | `GET /resources` (optional `?type=ROOM`, `?isAvailable=true`) | public       | 200     | 400                     |
+| `POST /auth/login`                                            | public       | 200     | 400, 401                |
 | `POST /auth/dev-token` (only with `AUTH_DEV_LOGIN=true`)      | public       | 200     | 400, 404                |
 | `POST /reservations`                                          | bearer       | 201     | 400, 401, 403, 409      |
 | `GET /reservations/user/{userId}`                             | bearer       | 200     | 400, 401, 403           |
@@ -244,6 +285,10 @@ Rules the contract pins down:
   `bookingVersion`). Status changes are single atomic updates.
 - **Authorization:** a `STUDENT` books, lists and cancels only their own
   reservations; only `STAFF` confirms; staff act for anyone on their campus.
+- **Login:** an unknown user, a user without a password and a wrong password
+  all answer the same `401`, and each attempt costs one scrypt run. There is no
+  per-account lockout or rate limit yet (no rate-limiting package is approved
+  in AGENTS.md §2), so demo passwords should be long and random.
 - **Validation:** unknown properties, read-only `id`/`status`, a `resourceId`
   that matches no resource, and `$`/dotted keys are all `400`.
 
@@ -289,17 +334,17 @@ and the read denials in [.claude/settings.json](.claude/settings.json)
 
 ## Project history
 
-| Lab | Topic                                | Record                                                               |
-| --- | ------------------------------------ | -------------------------------------------------------------------- |
-| 1   | Context engineering, AGENTS.md       | commit `16d59c6`                                                     |
-| 2   | OpenAPI contract and endpoints       | [docs/openapi.yaml](docs/openapi.yaml)                               |
-| 3   | 3-tier scaffolding on MongoDB        | commit `ba3eb8c`                                                     |
-| 4   | Reservation lifecycle                | [docs/lab4-steering-log.md](docs/lab4-steering-log.md)               |
-| 5   | React client                         | [docs/lab5-steering-log.md](docs/lab5-steering-log.md)               |
-| 6   | Refactoring and context optimization | [docs/lab6-steering-log.md](docs/lab6-steering-log.md)               |
-| 7   | Jest suite, coverage, race fix       | [docs/lab7-steering-log.md](docs/lab7-steering-log.md)               |
-| 8   | CI with auto-heal                    | [.github/workflows/ci.yml](.github/workflows/ci.yml)                 |
-| 9   | Playwright BDD E2E                   | [e2e/](e2e/)                                                         |
-| 10  | Security audit and remediation       | [docs/security-audit.md](docs/security-audit.md)                     |
-| 11  | Deployment (optional, not done)      | —                                                                    |
-| 12  | Capstone audit and handoff           | [docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md) |
+| Lab | Topic                                 | Record                                                               |
+| --- | ------------------------------------- | -------------------------------------------------------------------- |
+| 1   | Context engineering, AGENTS.md        | commit `16d59c6`                                                     |
+| 2   | OpenAPI contract and endpoints        | [docs/openapi.yaml](docs/openapi.yaml)                               |
+| 3   | 3-tier scaffolding on MongoDB         | commit `ba3eb8c`                                                     |
+| 4   | Reservation lifecycle                 | [docs/lab4-steering-log.md](docs/lab4-steering-log.md)               |
+| 5   | React client                          | [docs/lab5-steering-log.md](docs/lab5-steering-log.md)               |
+| 6   | Refactoring and context optimization  | [docs/lab6-steering-log.md](docs/lab6-steering-log.md)               |
+| 7   | Jest suite, coverage, race fix        | [docs/lab7-steering-log.md](docs/lab7-steering-log.md)               |
+| 8   | CI with auto-heal                     | [.github/workflows/ci.yml](.github/workflows/ci.yml)                 |
+| 9   | Playwright BDD E2E                    | [e2e/](e2e/)                                                         |
+| 10  | Security audit and remediation        | [docs/security-audit.md](docs/security-audit.md)                     |
+| 11  | Docker, password login, Render deploy | [Dockerfile](Dockerfile), [render.yaml](render.yaml)                 |
+| 12  | Capstone audit and handoff            | [docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md) |
