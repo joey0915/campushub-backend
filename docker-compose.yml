@@ -1,0 +1,28 @@
+# Local production stack: `docker compose up --build`, then seed once with
+#   docker compose run --rm app node dist/src/scripts/seed.js
+# Values come from the root .env (see .env.example); JWT_SECRET is required.
+services:
+  mongo:
+    image: mongo:8
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - '3000:3000'
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/campushub
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (32+ characters) in .env}
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+
+volumes:
+  mongo-data:

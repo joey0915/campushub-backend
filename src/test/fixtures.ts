@@ -1,6 +1,8 @@
 import { ReservationModel, type ReservationEntity } from '../models/Reservation.model';
 import { ResourceModel, type ResourceEntity } from '../models/Resource.model';
-import type { ReservationStatus, ResourceType } from '../types/reservation';
+import { UserModel } from '../models/User.model';
+import type { ReservationStatus, ResourceType, Role } from '../types/reservation';
+import { hashPassword } from '../utils/password';
 
 /** Fields a test may override on a seeded resource; the tenant is always explicit. */
 export interface ResourceSeed {
@@ -47,6 +49,24 @@ export async function seedReservation(
     status: seed.status ?? 'PENDING',
   });
   return created.toObject<ReservationEntity>();
+}
+
+/** A user for `POST /auth/login`; without `password` it has no hash and cannot log in. */
+export interface UserSeed {
+  readonly userId: string;
+  readonly role?: Role;
+  readonly password?: string;
+}
+
+export async function seedUser(tenantId: string, seed: UserSeed): Promise<void> {
+  await UserModel.create({
+    _id: seed.userId,
+    tenantId,
+    name: `User ${seed.userId}`,
+    email: `${seed.userId}@campushub.example`,
+    role: seed.role ?? 'STUDENT',
+    ...(seed.password === undefined ? {} : { passwordHash: await hashPassword(seed.password) }),
+  });
 }
 
 /** `iso` shifted by `ms` milliseconds, in the UTC form the API returns. */

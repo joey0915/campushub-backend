@@ -9,8 +9,8 @@ import { apiRouter } from './routes';
 
 /**
  * Builds the Express application: JSON body parsing, request sanitization,
- * every API router mounted under `/api/<version>`, then the 404 and error
- * middleware last. No route logic and
+ * every API router mounted under `/api/<version>`, the built client when
+ * `CLIENT_DIST_DIR` is set, then the 404 and error middleware last. No route logic and
  * no `listen()` call, which belongs to `server.ts` so the app stays importable
  * by tests (AGENTS.md §3).
  */
@@ -24,6 +24,11 @@ export function createApp(): Application {
   app.use(sanitizeRequest);
 
   app.use(`/api/${env.apiVersion}`, apiRouter);
+  // A deployment can serve the built client from the same origin, so the browser needs no
+  // CORS and the client keeps its relative `/api/v1` base path. Unknown paths still 404.
+  if (env.clientDistDir !== null) {
+    app.use(express.static(env.clientDistDir, { dotfiles: 'ignore', index: 'index.html' }));
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

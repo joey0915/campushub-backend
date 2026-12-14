@@ -39,6 +39,15 @@ export function isRole(value: unknown): value is Role {
   return ROLES.some((role) => role === value);
 }
 
+/** `components/schemas/LoginRequest`: `password` has `maxLength` 128. */
+export const PASSWORD_MAX_LENGTH = 128;
+
+/** `components/schemas/LoginRequest`: the body of `POST /auth/login`. */
+export interface LoginRequest {
+  readonly userId: string;
+  readonly password: string;
+}
+
 /** `components/schemas/DevTokenRequest`: the body of `POST /auth/dev-token`. */
 export interface DevTokenRequest {
   readonly userId: string;

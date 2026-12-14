@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 
 import dotenv from 'dotenv';
 
@@ -21,10 +22,15 @@ export interface AppEnv {
   readonly jwtTtlSeconds: number;
   /** Whether `POST /auth/dev-token` issues tokens; never true in production. */
   readonly authDevLogin: boolean;
+  /** Password `npm run seed` gives the demo accounts; `null` seeds them without one. Never logged. */
+  readonly seedDemoPassword: string | null;
+  /** Absolute path of the built client (`client/dist`) to serve at `/`; `null` serves only the API. */
+  readonly clientDistDir: string | null;
 }
 
 const MIN_JWT_SECRET_LENGTH = 32;
 const MAX_JWT_TTL_SECONDS = 86_400;
+const MIN_SEED_PASSWORD_LENGTH = 12;
 
 function readRequired(key: string): string {
   const value = process.env[key];
@@ -110,6 +116,24 @@ function readAuthDevLogin(nodeEnv: AppEnv['nodeEnv']): boolean {
   return enabled;
 }
 
+function readSeedDemoPassword(): string | null {
+  const configured = readOptional('SEED_DEMO_PASSWORD', '');
+  if (configured === '') {
+    return null;
+  }
+  if (configured.length < MIN_SEED_PASSWORD_LENGTH || configured.length > 128) {
+    throw new Error(
+      `SEED_DEMO_PASSWORD must be ${String(MIN_SEED_PASSWORD_LENGTH)}-128 characters.`,
+    );
+  }
+  return configured;
+}
+
+function readOptionalPath(key: string): string | null {
+  const configured = readOptional(key, '');
+  return configured === '' ? null : resolve(configured);
+}
+
 const nodeEnv = readNodeEnv();
 
 export const env: AppEnv = {
@@ -121,4 +145,6 @@ export const env: AppEnv = {
   jwtSecret: readJwtSecret(nodeEnv),
   jwtTtlSeconds: readTtlSeconds('JWT_TTL_SECONDS', 3600),
   authDevLogin: readAuthDevLogin(nodeEnv),
+  seedDemoPassword: readSeedDemoPassword(),
+  clientDistDir: readOptionalPath('CLIENT_DIST_DIR'),
 };

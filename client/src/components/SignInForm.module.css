@@ -1,0 +1,29 @@
+/* The sign-in panel looks like the booking panel, so it reuses those classes. */
+
+.panel {
+  composes: panel from './BookingForm.module.css';
+}
+
+.form {
+  composes: form from './BookingForm.module.css';
+}
+
+.field {
+  composes: field from './BookingForm.module.css';
+}
+
+.label {
+  composes: label from './BookingForm.module.css';
+}
+
+.hint {
+  composes: hint from './BookingForm.module.css';
+}
+
+.fieldError {
+  composes: fieldError from './BookingForm.module.css';
+}
+
+.submit {
+  composes: submit from './BookingForm.module.css';
+}

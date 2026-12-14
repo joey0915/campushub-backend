@@ -5,10 +5,13 @@ import { createApp } from '../../app';
 import { env } from '../../config/env';
 import { ReservationModel } from '../../models/Reservation.model';
 import { authHeader } from '../../test/auth';
-import { expectBody, isErrorResponse, isReservation } from '../../test/contract-guards';
+import {
+  expectBody,
+  isAccessToken,
+  isErrorResponse,
+  isReservation,
+} from '../../test/contract-guards';
 import { seedReservation, seedResource } from '../../test/fixtures';
-import type { AccessToken } from '../../types/reservation';
-import { isRecord } from '../../utils/validation';
 import { signAccessToken } from '../../utils/jwt';
 
 // Lab 10: every finding in docs/security-audit.md has a regression test here.
@@ -27,15 +30,6 @@ function expectError(body: unknown, code: string): void {
 
 function encodeJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString('base64url');
-}
-
-function isAccessToken(value: unknown): value is AccessToken {
-  return (
-    isRecord(value) &&
-    typeof value['accessToken'] === 'string' &&
-    value['tokenType'] === 'Bearer' &&
-    typeof value['expiresIn'] === 'number'
-  );
 }
 
 async function seedHeldReservation(tenantId: string = TENANT): Promise<string> {

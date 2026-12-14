@@ -63,6 +63,14 @@ export interface ReservationTransitionResponses {
   readonly 500: ErrorResponse;
 }
 
+/** Response bodies of `POST /auth/login`, keyed by declared status code. */
+export interface LogInResponses {
+  readonly 200: AccessToken;
+  readonly 400: ErrorResponse;
+  readonly 401: ErrorResponse;
+  readonly 500: ErrorResponse;
+}
+
 /** Response bodies of `POST /auth/dev-token`, keyed by declared status code. */
 export interface IssueDevTokenResponses {
   readonly 200: AccessToken;

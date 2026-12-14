@@ -12,6 +12,7 @@ import {
   type CreateReservationRequest,
   type Reservation,
 } from '../types/campushub';
+import { env } from '../config/env';
 import { formatSlot } from '../utils/datetime';
 import { describeApiError, isAbortError } from '../utils/error-messages';
 
@@ -79,8 +80,11 @@ export function useReservations(userId: string): ReservationsState {
     }
 
     setIsLoading(true);
-    // Every reservation operation needs the student's own token, so sign in first.
-    signIn(userId, { signal: controller.signal })
+    // Every reservation operation needs the student's own token. In password mode the
+    // student already signed in with `logIn`; in dev mode a token is fetched here.
+    const authorized =
+      env.authMode === 'dev' ? signIn(userId, { signal: controller.signal }) : Promise.resolve();
+    authorized
       .then(() =>
         Promise.all([
           fetchUserReservations(userId, { signal: controller.signal }),

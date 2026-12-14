@@ -8,8 +8,9 @@ info:
     - **Authentication.** Every reservation operation requires an
       `Authorization: Bearer <JWT>` header (HS256). The token's `sub` is the caller's
       user id, `tid` their campus tenant and `role` either `STUDENT` or `STAFF`.
-      `GET /resources` is public. Outside production, `POST /auth/dev-token` issues
-      tokens for local development and testing; production has no token endpoint.
+      `GET /resources` is public. `POST /auth/login` exchanges a user id and password
+      for a token on every deployment. Outside production, `POST /auth/dev-token` also
+      issues password-less tokens for local development and testing.
     - **Authorization.** A `STUDENT` may only book, list and cancel their own
       reservations; a `STAFF` member may act for any user of their campus and is the
       only role that may confirm a reservation.
@@ -35,12 +36,67 @@ security:
   - bearerAuth: []
 tags:
   - name: Auth
-    description: Access tokens for local development and testing.
+    description: Access tokens, by password or, for local development and testing, without one.
   - name: Resources
     description: Bookable campus resources such as rooms, equipment, and labs.
   - name: Reservations
     description: Time-slotted reservations of campus resources.
 paths:
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      operationId: logIn
+      summary: Sign in with a password
+      description: >-
+        Verifies `password` for `userId` on the deployment's configured campus and signs
+        an access token with the role stored for that user. An unknown user, a user
+        without a password and a wrong password all answer the same 401, so the
+        response does not reveal which user ids exist.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              userId: user-456
+              password: correct-horse-battery-staple
+      responses:
+        '200':
+          description: A signed bearer token for the authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTQ1NiJ9.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresIn: 3600
+        '400':
+          description: >-
+            The body is not a JSON object, `userId` is missing or malformed, `password`
+            is missing, empty or longer than 128 characters, or an unknown property was
+            sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: VALIDATION_ERROR
+                message: password must be a string of 1-128 characters.
+        '401':
+          description: The user id and password do not match a user of this campus.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: UNAUTHORIZED
+                message: Invalid user ID or password.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /auth/dev-token:
     post:
       tags:
@@ -480,6 +536,25 @@ components:
       enum:
         - STUDENT
         - STAFF
+    LoginRequest:
+      type: object
+      description: Request body of `POST /auth/login`.
+      additionalProperties: false
+      required:
+        - userId
+        - password
+      properties:
+        userId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The user signing in.
+          example: user-456
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+          description: The user's password. Never logged or returned.
     DevTokenRequest:
       type: object
       description: Request body of `POST /auth/dev-token`.
