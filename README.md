@@ -15,7 +15,7 @@ The steering history is audited in
 | ------------------------ | -------------------------------------------------------------------- |
 | Live app (frontend)      | Not deployed (Lab 11 was optional and skipped)                       |
 | Live API health check    | Not deployed; locally `http://localhost:3000/api/v1/health`          |
-| Screencast (5 min)       | _Add the public video link here_                                     |
+| Screencast (5 min)       | Not recorded                                                         |
 | API contract             | [docs/openapi.yaml](docs/openapi.yaml)                               |
 | Agent rules              | [AGENTS.md](AGENTS.md)                                               |
 | Prompt trajectory report | [docs/prompt-trajectory-report.md](docs/prompt-trajectory-report.md) |
