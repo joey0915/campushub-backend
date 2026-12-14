@@ -5,10 +5,13 @@ import { disconnectDatabase } from '../config/database';
 import { env } from '../config/env';
 import { ReservationModel } from '../models/Reservation.model';
 import { ResourceModel, type ResourceEntity } from '../models/Resource.model';
+import { UserModel, type UserEntity } from '../models/User.model';
+import { hashPassword } from '../utils/password';
 
 /**
  * `npm run seed`: resets the configured tenant to a known state before manual
- * testing — the demo catalogue below and no reservations. Fixed ObjectIds keep
+ * testing — the demo catalogue and accounts below and no reservations. The
+ * accounts get `SEED_DEMO_PASSWORD` for `POST /auth/login` when it is set. Fixed ObjectIds keep
  * the curl commands in the README valid across reseeds. One resource belongs to
  * another tenant so tenant isolation stays observable.
  */
@@ -65,6 +68,33 @@ const CATALOGUE: readonly ResourceEntity[] = [
   },
 ];
 
+const DEMO_USERS: readonly Omit<UserEntity, 'passwordHash'>[] = [
+  {
+    _id: 'user-456',
+    tenantId: env.defaultTenantId,
+    name: 'Demo Student',
+    email: 'demo.student@campushub.example',
+    role: 'STUDENT',
+  },
+  {
+    _id: 'staff-1',
+    tenantId: env.defaultTenantId,
+    name: 'Demo Staff',
+    email: 'demo.staff@campushub.example',
+    role: 'STAFF',
+  },
+];
+
+async function demoUsers(): Promise<UserEntity[]> {
+  const configured = env.seedDemoPassword;
+  if (configured === null) {
+    return DEMO_USERS.map((user) => ({ ...user }));
+  }
+  return Promise.all(
+    DEMO_USERS.map(async (user) => ({ ...user, passwordHash: await hashPassword(configured) })),
+  );
+}
+
 async function seed(): Promise<void> {
   await connectAppDatabase();
   try {
@@ -73,6 +103,13 @@ async function seed(): Promise<void> {
     await ResourceModel.deleteMany({ tenantId: { $in: tenants } }).exec();
     await ResourceModel.insertMany(CATALOGUE);
     console.log(`[seed] ${String(CATALOGUE.length)} resources inserted, reservations cleared.`);
+    await UserModel.deleteMany({ tenantId: { $in: tenants } }).exec();
+    await UserModel.insertMany(await demoUsers());
+    console.log(
+      env.seedDemoPassword === null
+        ? '[seed] Demo users inserted without a password (SEED_DEMO_PASSWORD is not set).'
+        : '[seed] Demo users inserted with SEED_DEMO_PASSWORD for POST /auth/login.',
+    );
     for (const resource of CATALOGUE) {
       console.log(`[seed]   ${resource._id.toHexString()}  ${resource.tenantId}  ${resource.name}`);
     }

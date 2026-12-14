@@ -7,6 +7,7 @@ import {
   type AccessToken,
   type CreateReservationRequest,
   type ErrorResponse,
+  type LoginRequest,
   type Reservation,
   type Resource,
   type ResourceType,
@@ -174,6 +175,24 @@ export async function signIn(userId: string, options: RequestOptions = {}): Prom
     (data) => expectOne(data, isAccessToken, 'access token'),
   );
   accessToken = token.accessToken;
+}
+
+/**
+ * `POST /auth/login` — signs in with a password and keeps the token for later calls;
+ * 401 `UNAUTHORIZED` when the pair does not match. A failure forgets any previous token.
+ */
+export async function logIn(credentials: LoginRequest): Promise<void> {
+  accessToken = null;
+  const token = await request(
+    () => http.post<unknown>('/auth/login', credentials),
+    (data) => expectOne(data, isAccessToken, 'access token'),
+  );
+  accessToken = token.accessToken;
+}
+
+/** Forgets the token; the server keeps no session, so there is nothing to call. */
+export function signOut(): void {
+  accessToken = null;
 }
 
 /** `GET /resources` — the campus catalogue, optionally filtered by `type`. */

@@ -3,12 +3,14 @@ import axios from 'axios';
 import { ApiError, INVALID_RESPONSE_CODE, NETWORK_ERROR_CODE } from '../api/campushubApi';
 
 /** Which workflow failed, so the same `code` can read naturally in each place. */
-export type ApiAction = 'load-resources' | 'load-reservations' | 'create-reservation' | 'cancel';
+export type ApiAction =
+  'sign-in' | 'load-resources' | 'load-reservations' | 'create-reservation' | 'cancel';
 
 export const DOUBLE_BOOKING_MESSAGE =
   'This resource is already reserved for the selected time window. Choose another time or resource.';
 
 const FALLBACK_BY_ACTION: Readonly<Record<ApiAction, string>> = {
+  'sign-in': 'Could not sign in.',
   'load-resources': 'Could not load campus resources.',
   'load-reservations': 'Could not load your reservations.',
   'create-reservation': 'Could not create the reservation.',
@@ -41,7 +43,9 @@ export function describeApiError(error: unknown, action: ApiAction): string {
         ? 'This reservation no longer exists.'
         : `${fallback} ${error.message}`;
     case 'UNAUTHORIZED':
-      return `${fallback} Your session has expired; switch student to sign in again.`;
+      return action === 'sign-in'
+        ? 'Invalid student ID or password.'
+        : `${fallback} Your session has expired; sign in again.`;
     case 'FORBIDDEN':
       return `${fallback} You can only manage your own reservations.`;
     case 'VALIDATION_ERROR':

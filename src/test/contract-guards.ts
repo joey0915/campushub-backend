@@ -1,6 +1,7 @@
 import {
   isReservationStatus,
   isResourceType,
+  type AccessToken,
   type ErrorResponse,
   type Reservation,
   type Resource,
@@ -40,6 +41,16 @@ export function isResource(value: unknown): value is Resource {
     isResourceType(value['type']) &&
     typeof value['location'] === 'string' &&
     typeof value['isAvailable'] === 'boolean'
+  );
+}
+
+export function isAccessToken(value: unknown): value is AccessToken {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === 3 &&
+    typeof value['accessToken'] === 'string' &&
+    value['tokenType'] === 'Bearer' &&
+    typeof value['expiresIn'] === 'number'
   );
 }
 

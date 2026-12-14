@@ -260,6 +260,10 @@ client/src/
 - **Validation:** validate form input on the client before dispatching, but
   treat the server as the authority — overlaps can only be detected there.
 - **Tenancy:** the client never sends a `tenantId`; the server resolves it.
+- **Sign-in:** `VITE_AUTH_MODE` picks the flow. `dev` (the default, used by
+  `npm run dev` and the E2E suite) switches student through
+  `POST /auth/dev-token`; `password` (the production image) shows `SignInForm`
+  and calls `POST /auth/login`. The token lives in memory only.
 - **Styling:** CSS Modules (`Component.module.css` next to `Component.tsx`),
   sharing the design tokens declared in `client/src/index.css`. No inline
   `style` objects except for computed values.
@@ -325,13 +329,20 @@ client/src/
 - Authenticated operations take the tenant and the caller from the verified
   bearer token (`getAuthenticatedUser` in `src/middleware/auth.ts`), never
   from a header, query, or body value. Only public operations (the resource
-  catalogue, dev tokens) use `env.defaultTenantId` (`DEFAULT_TENANT_ID`).
+  catalogue, `POST /auth/login`, dev tokens) use `env.defaultTenantId`
+  (`DEFAULT_TENANT_ID`).
 - Every reservation route is guarded by `authenticate`; a STUDENT acts only on
   their own reservations and ownership of an existing record is checked inside
   the same atomic query that changes it. `sanitizeRequest` rejects `$`/dotted/
   prototype keys and repeated query parameters before any controller runs.
 - `AUTH_DEV_LOGIN` (password-less tokens) must never be enabled in production;
-  `env.ts` refuses to boot if it is.
+  `env.ts` refuses to boot if it is. Production signs in through
+  `POST /auth/login` only.
+- Passwords are stored only as scrypt hashes (`src/utils/password.ts`, Node's
+  `node:crypto`), in a `passwordHash` field the User model never selects by
+  default. Every login failure answers the same 401, and a user without a
+  usable hash still costs one scrypt run. Demo passwords come from
+  `SEED_DEMO_PASSWORD`, never from source.
 - Validate and narrow all external input at the controller boundary before it
   reaches a service.
 
