@@ -2,9 +2,9 @@
 
 An audit of how the context file steered AI agents (Claude Code, governed by
 [AGENTS.md](../AGENTS.md) through [CLAUDE.md](../CLAUDE.md)) across the
-semester. Sources: `git log` of the 45 commits on `main`, the per-lab steering
+semester. Sources: `git log` of `main` (over 60 commits), the per-lab steering
 logs in `docs/`, the Lab 10 [security audit](security-audit.md), and the
-recorded Claude Code session transcripts for Labs 3–10.
+recorded Claude Code session transcripts for Labs 3–12.
 
 ## 1. Context rules evolution
 
@@ -17,23 +17,23 @@ standards, verification, commit format, a working agreement, and a
 "quick reference" table of common violations. It described a **backend-only**
 repository whose only checks were `typecheck` and `lint`.
 
-The final file is about 460 lines. It changed in 15 commits, one or more per
+The final file is about 480 lines. It changed in 18 commits, one or more per
 lab, always in the same commit as the code that needed the rule (§7.6). The
 largest changes:
 
-| Area            | Lab 1                                      | Final                                                                                                                                           |
-| --------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scope           | "backend REST API only — no frontend code" | `src/`, `client/`, `e2e/`, `shared/contract.ts`                                                                                                 |
-| Allow-list      | 1 table (backend runtime + lint)           | 5 tables, each tagged with the lab that approved it                                                                                             |
-| Contract        | none                                       | `docs/openapi.yaml` is authoritative; contract first; lint exceptions only in `.redocly.lint-ignore.yaml`                                       |
-| Shared types    | none                                       | `shared/contract.ts` declares each schema once                                                                                                  |
-| Frontend        | none                                       | §3a: component → hook → `campushubApi.ts`, async state, `ErrorResponse.code` alerts                                                             |
-| Tests           | none                                       | in-memory MongoDB, fixtures, contract guards, `it.failing` for known defects, role/label locators in E2E                                        |
-| Security        | `tenantId` on every query                  | tenant and caller from the verified JWT, ownership checked in the same atomic update, `sanitizeRequest`, `AUTH_DEV_LOGIN` refused in production |
-| Verification    | typecheck + lint                           | typecheck, lint, build, Jest with 80% gate, Redocly, Playwright, client checks, curl and browser checks                                         |
-| CI              | none                                       | lint + Jest + `npm audit`; auto-heal PRs need a recorded human audit                                                                            |
-| Context hygiene | none                                       | §8: `rg`/`fd` only, `.ignore`/`.cursorignore`, deny-reads in `.claude/settings.json`                                                            |
-| Removed         | —                                          | the §8 quick-reference table (Lab 6), which only restated §3–§4                                                                                 |
+| Area            | Lab 1                                      | Final                                                                                                                                                                            |
+| --------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope           | "backend REST API only — no frontend code" | `src/`, `client/`, `e2e/`, `shared/contract.ts`, and the deployment (`Dockerfile`, `docker-compose.yml`, `render.yaml`)                                                          |
+| Allow-list      | 1 table (backend runtime + lint)           | 5 tables, each tagged with the lab that approved it                                                                                                                              |
+| Contract        | none                                       | `docs/openapi.yaml` is authoritative; contract first; lint exceptions only in `.redocly.lint-ignore.yaml`                                                                        |
+| Shared types    | none                                       | `shared/contract.ts` declares each schema once                                                                                                                                   |
+| Frontend        | none                                       | §3a: component → hook → `campushubApi.ts`, async state, `ErrorResponse.code` alerts                                                                                              |
+| Tests           | none                                       | in-memory MongoDB, fixtures, contract guards, `it.failing` for known defects, role/label locators in E2E                                                                         |
+| Security        | `tenantId` on every query                  | tenant and caller from the verified JWT, ownership checked in the same atomic update, `sanitizeRequest`, `AUTH_DEV_LOGIN` refused in production, password login on scrypt hashes |
+| Verification    | typecheck + lint                           | typecheck, lint, build, Jest with 80% gate, Redocly, Playwright, client checks, curl and browser checks                                                                          |
+| CI              | none                                       | lint + Jest + `npm audit` + a Docker image smoke test; auto-heal PRs need a recorded human audit                                                                                 |
+| Context hygiene | none                                       | §8: `rg`/`fd` only, `.ignore`/`.cursorignore`, deny-reads in `.claude/settings.json`                                                                                             |
+| Removed         | —                                          | the §8 quick-reference table (Lab 6), which only restated §3–§4                                                                                                                  |
 
 ### Rule additions that stopped failure loops
 
@@ -82,6 +82,15 @@ either looped on the same error or took a shortcut that broke another rule.
     an IDOR target. The rule also fixes where ownership is checked: inside the
     same atomic update, because §3 forbids a middleware that queries the
     database.
+11. **Production signs in by password, and the image is proven in CI
+    (Lab 11).** Deploying exposed a gap: the client could only sign in through
+    password-less dev tokens, which `env.ts` refuses in production. The fastest
+    fix was to relax that guard. §4 forbids it, and §2 rules out bcrypt and JWT
+    packages, so the agent added `POST /auth/login` (contract first) on Node's
+    own scrypt, with one 401 for every failure. The machine also had no Docker.
+    §5 ("never report success you have not observed") meant `docker compose up`
+    could not just be claimed to work, so a CI job now builds the stack, seeds
+    it and logs in on every push.
 
 ## 2. Steering efficiency analysis
 
@@ -180,9 +189,9 @@ developer's database is never touched.
 ## 3. Agentic SDLC reflection
 
 At the start of the semester I expected an AI agent to be a faster way to type
-code. By Lab 12 I had written almost no TypeScript myself. Over 45 commits the
-agent produced the routes, services, React hooks, test harness, CI pipeline and
-security fixes. My work moved to three other places.
+code. By Lab 12 I had written almost no TypeScript myself. Over 60 commits the
+agent produced the routes, services, React hooks, test harness, CI pipeline,
+security fixes and the deployment. My work moved to three other places.
 
 First, I became the **architect of constraints**. The most useful thing I wrote
 was not a function but AGENTS.md. Every time the agent went wrong, the lasting
